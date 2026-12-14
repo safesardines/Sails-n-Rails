@@ -4,7 +4,10 @@
   "package": "com.safesardines.sailsnrails.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
-  "client": [],
+  "client": [
+    "BoatOutlineMixin",
+    "LevelRendererDestroyAccessor"
+  ],
   "injectors": {
     "defaultRequire": 1
   },
