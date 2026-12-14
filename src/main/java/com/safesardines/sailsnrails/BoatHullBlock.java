@@ -4,6 +4,7 @@ import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
 import java.util.EnumMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -133,4 +134,13 @@ public class BoatHullBlock extends Block implements EntityBlock, BlockSubLevelCo
         return slice(state.getValue(PART));
     }
 
+    @Override
+    protected void attack(BlockState state, Level level, BlockPos pos, Player player) {
+        SublevelBoats.hurt(level, pos, player, 1.0F);
+    }
+
+    @Override
+    protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
+        return 0.1F;
+    }
 }

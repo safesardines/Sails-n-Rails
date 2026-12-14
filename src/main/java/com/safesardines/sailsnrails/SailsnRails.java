@@ -1,11 +1,14 @@
 package com.safesardines.sailsnrails;
 
 import com.safesardines.sailsnrails.client.BoatHullRenderer;
+import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -17,6 +20,12 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -36,12 +45,32 @@ public class SailsnRails {
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BoatHullBlockEntity>> BOAT_HULL_BE = BLOCK_ENTITY_TYPES.register("boat_hull",
             () -> BlockEntityType.Builder.of(BoatHullBlockEntity::new, BOAT_HULL.get()).build(null));
+    public static final DeferredHolder<EntityType<?>, EntityType<BoatSeatEntity>> BOAT_SEAT = ENTITY_TYPES.register("boat_seat",
+            () -> EntityType.Builder.<BoatSeatEntity>of(BoatSeatEntity::new, MobCategory.MISC).sized(0.4F, 0.4F).clientTrackingRange(10).build("sailsnrails:boat_seat"));
 
     public SailsnRails(IEventBus modEventBus, ModContainer modContainer) {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         BLOCK_ENTITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
+        NeoForge.EVENT_BUS.addListener(BlockEvent.BreakEvent.class, event -> {
+            switch (event.getState().getBlock()) {
+                case BoatHullBlock boat -> {
+                    if (event.getLevel() instanceof Level level) {
+                        SublevelBoats.hurt(level, event.getPos(), event.getPlayer(), 10.0F);
+                    }
+                    event.setCanceled(true);
+                }
+                default -> {
+                }
+            }
+        });
+        modEventBus.addListener(BoatInput::registerPayloads);
+
+        NeoForge.EVENT_BUS.addListener(ForgeSablePrePhysicsTickEvent.class, SublevelBoats::prePhysicsTick);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, SublevelBoats::onServerTick);
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, SublevelBoats::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, SublevelBoats::onEntityJoin);
     }
 
     // can someone tell me why eventbus is deprecated
@@ -50,6 +79,12 @@ public class SailsnRails {
         @SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event) {
             BlockEntityRenderers.register(BOAT_HULL_BE.get(), BoatHullRenderer::new);
+            NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> {
+                var player = Minecraft.getInstance().player;
+                if (player != null && player.getVehicle() instanceof BoatSeatEntity) {
+                    BoatInput.send(new BoatInputPayload(player.input.up, player.input.down, player.input.left, player.input.right));
+                }
+            });
         }
     }
 }

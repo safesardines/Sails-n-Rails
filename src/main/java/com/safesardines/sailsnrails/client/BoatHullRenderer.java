@@ -24,6 +24,7 @@ import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.vehicle.Boat;
 
 public class BoatHullRenderer implements BlockEntityRenderer<BoatHullBlockEntity> {
@@ -71,6 +72,48 @@ public class BoatHullRenderer implements BlockEntityRenderer<BoatHullBlockEntity
         return variant != null ? variant : this.variants.get(Boat.Type.OAK);
     }
 
+    private void animatePaddle(BoatHullBlockEntity be, float partialTick, Variant variant) {
+        double now = be.getLevel() != null ? be.getLevel().getGameTime() + partialTick : 0.0;
+        double dt = be.lastAnimTime < 0.0 ? 0.0 : Math.max(0.0, now - be.lastAnimTime);
+        be.lastAnimTime = now;
+        double speedScale = be.supported ? 1.0 : 0.5;
+        double settle = 1.0 - Math.pow(0.75, dt);
+        be.speedLeft += (targetSpeed(be.paddleLeft) * speedScale - be.speedLeft) * settle;
+        be.speedRight += (targetSpeed(be.paddleRight) * speedScale - be.speedRight) * settle;
+        be.phaseLeft += be.speedLeft * dt;
+        be.phaseRight += be.speedRight * dt;
+        double syncPull = 1.0 - Math.pow(0.85, dt);
+        if (be.paddleLeft == be.paddleRight) {
+            double diff = Math.atan2(Math.sin(be.phaseLeft - be.phaseRight), Math.cos(be.phaseLeft - be.phaseRight));
+            double pull = diff * syncPull * 0.5;
+            be.phaseLeft -= pull;
+            be.phaseRight += pull;
+        } else if (be.paddleLeft == 0) {
+            double diff = Math.atan2(Math.sin(be.phaseLeft - be.phaseRight), Math.cos(be.phaseLeft - be.phaseRight));
+            be.phaseLeft -= diff * syncPull;
+        } else if (be.paddleRight == 0) {
+            double diff = Math.atan2(Math.sin(be.phaseLeft - be.phaseRight), Math.cos(be.phaseLeft - be.phaseRight));
+            be.phaseRight += diff * syncPull;
+        }
+        applyPhase(variant.leftPaddle(), be.phaseLeft, false);
+        applyPhase(variant.rightPaddle(), be.phaseRight, true);
+    }
+
+    private static double targetSpeed(int dir) {
+        if (dir == 0) {
+            return 0.0;
+        }
+        return Math.signum(dir) * (Math.PI / 8.0) * (Math.abs(dir) == 2 ? 1.8 : 1.0);
+    }
+
+    private void applyPhase(ModelPart part, double phase, boolean right) {
+        part.xRot = Mth.clampedLerp((float) (-Math.PI / 3), (float) (-Math.PI / 12), (float) ((Math.sin(-phase) + 1.0) / 2.0));
+        part.yRot = Mth.clampedLerp((float) (-Math.PI / 4), (float) (Math.PI / 4), (float) ((Math.sin(-phase + 1.0) + 1.0) / 2.0));
+        if (right) {
+            part.yRot = (float) Math.PI - part.yRot;
+        }
+    }
+
     static int breakingStage(BlockPos... positions) {
         var mc = Minecraft.getInstance();
         if (mc.levelRenderer == null) {
@@ -106,6 +149,7 @@ public class BoatHullRenderer implements BlockEntityRenderer<BoatHullBlockEntity
         var center = be.getBlockPos();
         VertexConsumer decal = decalConsumer(buffer, pose.last(), breakingStage(
                 center, center.offset(-1, 0, -1), center.offset(-1, 0, 0), center.offset(0, 0, -1)));
+        this.animatePaddle(be, partialTick, variant);
         pose.pushPose();
         pose.translate(0.0F, 0.375F, 0.0F);
         pose.scale(-1.0F, -1.0F, 1.0F);
