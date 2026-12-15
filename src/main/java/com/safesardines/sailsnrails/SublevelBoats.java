@@ -429,8 +429,12 @@ public final class SublevelBoats {
         }
 
         double comY = pose.rotationPoint().y() - Vec3.atLowerCornerOf(plot.getCenterBlock()).y;
-        Vector3d localPoint = new Vector3d(lateral, comY, -0.3);
-        handle.applyImpulseAtPoint(localPoint, new Vector3d(fwd).mul(force));
+        Vec3 bladePlot = plotPoint(plot, lateral, comY, -0.3);
+
+        Vector3d localPoint = new Vector3d(bladePlot.x, bladePlot.y, bladePlot.z);
+        Vector3d worldForce = new Vector3d(fwd).mul(force);
+        Vector3d localForce = pose.transformNormalInverse(worldForce, new Vector3d());
+        handle.applyImpulseAtPoint(localPoint, localForce);
     }
 
     private static void setPaddles(ServerLevel level, LevelPlot plot, int left, int right) {
