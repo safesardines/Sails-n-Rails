@@ -138,7 +138,11 @@ public final class SublevelBoats {
     private static List<BoatSeatEntity> seats(ServerLevel level, ServerSubLevel subLevel) {
         Vec3 corner = Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock());
         List<BoatSeatEntity> out = new ArrayList<>();
-        out.addAll(level.getEntitiesOfClass(BoatSeatEntity.class, new AABB(corner.x - 2, corner.y - 1, corner.z - 2, corner.x + 2, corner.y + 2, corner.z + 2)));
+        for (BoatSeatEntity seat : level.getEntitiesOfClass(BoatSeatEntity.class, new AABB(corner.x - 2, corner.y - 1, corner.z - 2, corner.x + 2, corner.y + 2, corner.z + 2))) {
+            if (Sable.HELPER.getContaining(seat) == subLevel) {
+                out.add(seat);
+            }
+        }
         return out;
     }
 
