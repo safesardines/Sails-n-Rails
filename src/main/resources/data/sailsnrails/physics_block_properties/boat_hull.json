@@ -2,7 +2,7 @@
     "selector": "sailsnrails:boat_hull",
     "properties": {
         "sable:mass": 0.325,
-        "sable:volume": 1.0,
+        "sable:volume": 0.0,
         "sable:inertia": [0.133, 0.262, 0.248],
         "sable:friction": 0.25
     }

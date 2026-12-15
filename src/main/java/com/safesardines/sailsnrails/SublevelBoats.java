@@ -52,9 +52,23 @@ public final class SublevelBoats {
     static final double ROT_DRAG = 2.6;
     static final double TILT_TORQUE = 1.15;
     static final double MID_AIR_YAW_TORQUE = 4.0;
+    static final double WATER_DRAG = 0.29;
+
+    static final double SEGMENT_DISPLACEMENT = 0.090;
+    static final double EXTRA_GRAVITY = 5.0;
+    static final double SEGMENT_HEIGHT = 0.1875;
+    static final double SEGMENT_VERTICAL_DRAG = 0.95;
 
     private static final Map<UUID, ServerSubLevel> BOATS = new HashMap<>();
     private static final List<Boat> PENDING_BOATS = new ArrayList<>();
+
+    private static final class Anchor {
+        final Vector3d pos = new Vector3d();
+        final Quaterniond orient = new Quaterniond();
+    }
+
+    private static final Map<UUID, Anchor> ANCHORS = new HashMap<>();
+    private static final Map<UUID, Double> SUBMERGED_FRAC = new HashMap<>();
 
     private static final Map<UUID, Float> DAMAGE = new HashMap<>();
 
@@ -247,7 +261,9 @@ public final class SublevelBoats {
             seat.discard();
         }
         BOATS.remove(subLevel.getUniqueId());
+        ANCHORS.remove(subLevel.getUniqueId());
         DAMAGE.remove(subLevel.getUniqueId());
+        SUBMERGED_FRAC.remove(subLevel.getUniqueId());
         SubLevelContainer.getContainer(serverLevel).removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
     }
 
@@ -275,7 +291,9 @@ public final class SublevelBoats {
     public static void onServerStopping(ServerStoppingEvent event) {
         PENDING_BOATS.clear();
         BOATS.clear();
+        ANCHORS.clear();
         DAMAGE.clear();
+        SUBMERGED_FRAC.clear();
     }
 
     public static void prePhysicsTick(ForgeSablePrePhysicsTickEvent event) {
@@ -310,14 +328,35 @@ public final class SublevelBoats {
         if (driverSeat != null && driverSeat.getControllingPassenger() instanceof ServerPlayer driver) {
             in = BoatInput.LATEST.get(driver);
         }
+        applyBuoyancy(dampHandle, level, subLevel, dt, in != null);
         var plot = subLevel.getPlot();
         if (in == null) {
             var linNow = dampHandle.getLinearVelocity(new Vector3d());
             var angNow = dampHandle.getAngularVelocity(new Vector3d());
             dampHandle.addLinearAndAngularVelocity(new Vector3d(-linNow.x, 0.0, -linNow.z), angNow.negate());
+            var anchorPose = subLevel.logicalPose();
+            Anchor anchor = ANCHORS.get(subLevel.getUniqueId());
+            if (anchor == null) {
+                if (supportFactor(level, anchorPose, plot, subLevel) > 0.0) {
+                    anchor = new Anchor();
+                    anchor.pos.set(anchorPose.position());
+                    anchor.orient.set(anchorPose.orientation());
+                    ANCHORS.put(subLevel.getUniqueId(), anchor);
+                }
+            } else {
+                var curPos = anchorPose.position();
+                double dx = curPos.x() - anchor.pos.x();
+                double dz = curPos.z() - anchor.pos.z();
+                var curQ = anchorPose.orientation();
+                double qDot = Math.abs(curQ.x() * anchor.orient.x() + curQ.y() * anchor.orient.y() + curQ.z() * anchor.orient.z() + curQ.w() * anchor.orient.w());
+                if (dx * dx + dz * dz > 0.0625 || qDot < 0.999) {
+                    dampHandle.teleport(new Vector3d(anchor.pos.x(), curPos.y(), anchor.pos.z()), anchor.orient);
+                }
+            }
             setPaddles(level, plot, 0, 0);
             return;
         }
+        ANCHORS.remove(subLevel.getUniqueId());
         int rowBase = in.up() ? 1 : in.down() ? -1 : 0;
         int leftDir = rowBase;
         int rightDir = rowBase;
@@ -383,6 +422,20 @@ public final class SublevelBoats {
             handle.applyLinearAndAngularImpulse(localDrag, new Vector3d(), true);
         }
 
+        if (split[0] > 0.0) {
+            double frac = SUBMERGED_FRAC.getOrDefault(subLevel.getUniqueId(), 0.68);
+            double unweighted = Mth.clamp(1.0 - frac / 0.68, 0.0, 1.0);
+            if (unweighted > 0.0) {
+                double vh = Math.hypot(linNow.x, linNow.z);
+                if (vh > 0.01) {
+                    Vector3d dragImpulse = new Vector3d(-linNow.x, 0.0, -linNow.z)
+                            .mul(WATER_DRAG * split[0] * unweighted * vh * dt * subLevel.getMassTracker().getMass());
+                    var localDrag = pose.transformNormalInverse(dragImpulse, new Vector3d());
+                    handle.applyLinearAndAngularImpulse(localDrag, new Vector3d(), true);
+                }
+            }
+        }
+
         double base = 0.0;
         if (in.up()) {
             base += PADDLE_FORCE;
@@ -405,6 +458,86 @@ public final class SublevelBoats {
         applyStroke(handle, pose, plot, -0.55, fwd, starboardForce * grip * dt);
     }
 
+    private static void applyBuoyancy(RigidBodyHandle handle, ServerLevel level, ServerSubLevel subLevel, double dt, boolean useWaves) {
+        var pose = subLevel.logicalPose();
+        var plot = subLevel.getPlot();
+        var comPlot = pose.rotationPoint();
+        Vec3 com = pose.transformPosition(new Vec3(comPlot.x(), comPlot.y(), comPlot.z()));
+        var linVel = handle.getLinearVelocity(new Vector3d());
+        double g = Math.max(1.0, -DimensionPhysicsData.getGravity(level).y);
+        double segBuoyancy = SEGMENT_DISPLACEMENT * g;
+        double timeSec = level.getGameTime() / 20.0;
+        float[] segRate = new float[1];
+        var surfaceProvider = SailsnRailsApi.surfaceProvider();
+
+        Vector3d totalImpulse = new Vector3d();
+        Vector3d totalTorque = new Vector3d();
+        Vector3d r = new Vector3d();
+        Vector3d segImpulse = new Vector3d();
+        Vector3d segTorque = new Vector3d();
+        double fracSum = 0.0;
+        BlockPos.MutableBlockPos scan = new BlockPos.MutableBlockPos();
+        for (int iy = 0; iy < 3; iy++) {
+            for (int ix = 0; ix < 3; ix++) {
+                for (int iz = 0; iz < 3; iz++) {
+                    Vec3 plotPos = plotPoint(plot, (ix - 1) * 0.55, 0.09375 + iy * SEGMENT_HEIGHT, (iz - 1) * 0.85);
+                    Vec3 world = pose.transformPosition(plotPos);
+                    double still = surfaceY(level, world, scan);
+                    if (Double.isNaN(still)) {
+                        continue;
+                    }
+                    double wave = useWaves && surfaceProvider != null ? surfaceProvider.waveHeight(world.x, world.z, timeSec, level, scan, segRate) : 0.0;
+                    double frac = Mth.clamp((still + wave - (world.y - SEGMENT_HEIGHT / 2.0)) / SEGMENT_HEIGHT, 0.0, 1.0);
+                    fracSum += frac;
+                    if (frac <= 0.0) {
+                        continue;
+                    }
+                    r.set(world.x - com.x, world.y - com.y, world.z - com.z);
+                    double buoyForce = segBuoyancy * frac;
+                    double dragForce = -SEGMENT_VERTICAL_DRAG * frac * (linVel.y - segRate[0]);
+                    totalImpulse.add(0.0, (buoyForce + dragForce) * dt, 0.0);
+                    totalTorque.add(r.cross(segImpulse.set(0.0, buoyForce * dt, 0.0), segTorque));
+                }
+            }
+        }
+        SUBMERGED_FRAC.put(subLevel.getUniqueId(), fracSum / 27.0);
+        totalImpulse.y += -EXTRA_GRAVITY * subLevel.getMassTracker().getMass() * dt;
+        if (totalImpulse.lengthSquared() > 0.0) {
+            var localImpulse = pose.transformNormalInverse(totalImpulse, new Vector3d());
+            var localTorque = pose.transformNormalInverse(totalTorque, new Vector3d());
+            handle.applyLinearAndAngularImpulse(localImpulse, localTorque, true);
+        }
+    }
+
+    private static double surfaceY(ServerLevel level, Vec3 world, BlockPos.MutableBlockPos scan) {
+        int bx = Mth.floor(world.x);
+        int by = Mth.floor(world.y);
+        int bz = Mth.floor(world.z);
+        scan.set(bx, by, bz);
+        FluidState state = level.getFluidState(scan);
+        if (state.is(FluidTags.WATER) && state.getHeight(level, scan) >= 0.8F) {
+            int top = by;
+            while (top < by + 16) {
+                scan.set(bx, top + 1, bz);
+                FluidState above = level.getFluidState(scan);
+                if (!above.is(FluidTags.WATER) || above.getHeight(level, scan) < 0.8F) {
+                    break;
+                }
+                top++;
+            }
+            scan.set(bx, top, bz);
+            return top + level.getFluidState(scan).getHeight(level, scan);
+        }
+        for (int yy = by + 2; yy > by - 6; yy--) {
+            scan.set(bx, yy, bz);
+            state = level.getFluidState(scan);
+            if (state.is(FluidTags.WATER) && state.getHeight(level, scan) >= 0.8F) {
+                return yy + state.getHeight(level, scan);
+            }
+        }
+        return Double.NaN;
+    }
+
     public static void jump(ServerLevel level, ServerSubLevel subLevel, int power) {
         if (!BOATS.containsKey(subLevel.getUniqueId())) {
             return;
@@ -420,8 +553,9 @@ public final class SublevelBoats {
         var handle = system.getPhysicsHandle(subLevel);
         var linNow = handle.getLinearVelocity(new Vector3d());
         double g = Math.max(1.0, -DimensionPhysicsData.getGravity(level).y);
+        double frac = SUBMERGED_FRAC.getOrDefault(subLevel.getUniqueId(), 0.0);
         double scale = Math.max(0.4, Math.min(1.0, power / 100.0));
-        double vel = Math.sqrt(2.0 * g * 0.7) * scale;
+        double vel = Math.sqrt(2.0 * g * 0.7) * scale * (1.0 + 2.6 * frac);
         var angNow = handle.getAngularVelocity(new Vector3d());
         handle.addLinearAndAngularVelocity(new Vector3d(0.0, vel, 0.0), angNow.negate());
     }
