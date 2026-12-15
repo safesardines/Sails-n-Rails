@@ -1,0 +1,9 @@
+{
+    "selector": "sailsnrails:minecart_hull",
+    "properties": {
+        "sable:mass": 0.1625,
+        "sable:inertia": [0.121, 0.160, 0.121],
+        "sable:volume": 0.0,
+        "sable:friction": 0.1
+    }
+}

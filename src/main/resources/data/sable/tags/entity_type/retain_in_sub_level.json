@@ -1,6 +1,7 @@
 {
     "replace": false,
     "values": [
-        "sailsnrails:boat_seat"
+        "sailsnrails:boat_seat",
+        "sailsnrails:minecart_seat"
     ]
 }

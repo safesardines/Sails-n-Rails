@@ -3,7 +3,14 @@
   "minVersion": "0.8",
   "package": "com.safesardines.sailsnrails.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": [],
+  "mixins": [
+    "BlockPlaceCanPlaceMixin",
+    "DetectorRailBlockMixin",
+    "BoatItemMixin",
+    "BoatItemAccessor",
+    "ArrowBoatDamageMixin",
+    "AbstractArrowAccessor"
+  ],
   "client": [
     "BoatSnapshotMixin",
     "BoatSnapshotAccessor",

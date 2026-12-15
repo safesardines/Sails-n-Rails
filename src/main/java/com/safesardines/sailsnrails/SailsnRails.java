@@ -2,6 +2,8 @@ package com.safesardines.sailsnrails;
 
 import com.safesardines.sailsnrails.client.BoatHullRenderer;
 import com.safesardines.sailsnrails.client.BoatSeatRenderer;
+import com.safesardines.sailsnrails.client.MinecartHullRenderer;
+import com.safesardines.sailsnrails.client.MinecartSeatRenderer;
 import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
@@ -50,6 +52,13 @@ public class SailsnRails {
     public static final DeferredHolder<EntityType<?>, EntityType<BoatSeatEntity>> BOAT_SEAT = ENTITY_TYPES.register("boat_seat",
             () -> EntityType.Builder.<BoatSeatEntity>of(BoatSeatEntity::new, MobCategory.MISC).sized(0.4F, 0.4F).clientTrackingRange(10).build("sailsnrails:boat_seat"));
 
+    public static final DeferredBlock<MinecartHullBlock> MINECART_HULL = BLOCKS.register("minecart_hull",
+            () -> new MinecartHullBlock(BlockBehaviour.Properties.of().mapColor(MapColor.METAL).sound(SoundType.METAL).strength(-1.0F, 3600000.0F).noOcclusion()));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<MinecartHullBlockEntity>> MINECART_HULL_BE = BLOCK_ENTITY_TYPES.register("minecart_hull",
+            () -> BlockEntityType.Builder.of(MinecartHullBlockEntity::new, MINECART_HULL.get()).build(null));
+    public static final DeferredHolder<EntityType<?>, EntityType<MinecartSeatEntity>> MINECART_SEAT = ENTITY_TYPES.register("minecart_seat",
+            () -> EntityType.Builder.<MinecartSeatEntity>of(MinecartSeatEntity::new, MobCategory.MISC).sized(0.98F, 0.7F).passengerAttachments(0.1875F).clientTrackingRange(8).build("sailsnrails:minecart_seat"));
+
     public SailsnRails(IEventBus modEventBus, ModContainer modContainer) {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
@@ -63,6 +72,12 @@ public class SailsnRails {
                     }
                     event.setCanceled(true);
                 }
+                case MinecartHullBlock cart -> {
+                    if (event.getLevel() instanceof Level level) {
+                        SublevelCarts.hurt(level, event.getPos(), event.getPlayer(), 10.0F);
+                    }
+                    event.setCanceled(true);
+                }
                 default -> {
                 }
             }
@@ -73,6 +88,11 @@ public class SailsnRails {
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, SublevelBoats::onServerTick);
         NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, SublevelBoats::onServerStopping);
         NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, SublevelBoats::onEntityJoin);
+        NeoForge.EVENT_BUS.addListener(ForgeSablePrePhysicsTickEvent.class, SublevelCarts::prePhysicsTick);
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, SublevelCarts::onEntityJoin);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, SublevelCarts::onServerTick);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Pre.class, SublevelCarts::onServerTickPre);
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, SublevelCarts::onServerStopping);
     }
 
     // can someone tell me why eventbus is deprecated
@@ -81,10 +101,12 @@ public class SailsnRails {
         @SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event) {
             BlockEntityRenderers.register(BOAT_HULL_BE.get(), BoatHullRenderer::new);
+            BlockEntityRenderers.register(MINECART_HULL_BE.get(), MinecartHullRenderer::new);
             EntityRenderers.register(BOAT_SEAT.get(), BoatSeatRenderer::new);
+            EntityRenderers.register(MINECART_SEAT.get(), MinecartSeatRenderer::new);
             NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> {
                 var player = Minecraft.getInstance().player;
-                if (player != null && player.getVehicle() instanceof BoatSeatEntity) {
+                if (player != null && (player.getVehicle() instanceof BoatSeatEntity || player.getVehicle() instanceof MinecartSeatEntity)) {
                     BoatInput.send(new BoatInputPayload(player.input.up, player.input.down, player.input.left, player.input.right));
                 }
             });
