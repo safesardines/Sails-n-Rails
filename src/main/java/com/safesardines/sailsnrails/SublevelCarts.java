@@ -105,7 +105,10 @@ public final class SublevelCarts {
         boolean recoverPending;
         boolean jumpAirborne;
         boolean jumpArmed;
+        boolean jumpLandWide;
         double jumpStartY;
+        double jumpSurfaceOff;
+        double jumpPrevGap = Double.NaN;
     }
 
     private static final Map<UUID, FrameState> FRAMES = new HashMap<>();
@@ -160,6 +163,23 @@ public final class SublevelCarts {
             }
         }
         return null;
+    }
+
+    private static TrackInfo vanillaTrackAt(Level level, double x, double y, double z) {
+        int i = Mth.floor(x);
+        int j = Mth.floor(y);
+        int k = Mth.floor(z);
+        if (level.getBlockState(new BlockPos(i, j - 1, k)).is(BlockTags.RAILS)) {
+            j--;
+        }
+        BlockState state = level.getBlockState(new BlockPos(i, j, k));
+        if (!BaseRailBlock.isRail(state)) {
+            return null;
+        }
+        BlockPos pos = new BlockPos(i, j, k);
+        RailShape shape = ((BaseRailBlock) state.getBlock()).getRailDirection(state, level, pos, null);
+        Vec3i[] exits = EXITS.get(shape);
+        return new TrackInfo(projectOnRail(i, j, k, exits[0], exits[1], x, z), pos, state, shape, exits[0], exits[1]);
     }
 
     private static Vec3 plotPoint(LevelPlot plot, double x, double y, double z) {
@@ -349,9 +369,12 @@ public final class SublevelCarts {
         double vel = Math.sqrt(2.0 * CART_GRAVITY_MS2 * 1.4) * scale * (1.0 + 2.6 * frac);
         var angNow = handle.getAngularVelocity(new Vector3d());
         handle.addLinearAndAngularVelocity(new Vector3d(0.0, vel, 0.0), angNow.negate());
+        TrackInfo atJump = vanillaTrackAt(level, bottom.x, bottom.y, bottom.z);
         frame.jumpAirborne = true;
         frame.jumpArmed = false;
+        frame.jumpPrevGap = Double.NaN;
         frame.jumpStartY = bottom.y;
+        frame.jumpSurfaceOff = atJump != null ? bottom.y - atJump.projected().y : 0.0;
     }
 
     private static List<Entity> takePassengers(ServerLevel level, ServerSubLevel subLevel) {
@@ -484,6 +507,24 @@ public final class SublevelCarts {
         }
     }
 
+    public static AbstractMinecart detectorDummy(ServerLevel level, BlockPos pos) {
+        AABB box = new AABB(pos.getX() + 0.2, pos.getY(), pos.getZ() + 0.2, pos.getX() + 0.8, pos.getY() + 0.8, pos.getZ() + 0.8);
+        for (ServerSubLevel subLevel : CARTS.values()) {
+            if (subLevel.getLevel() != level || subLevel.isRemoved()) {
+                continue;
+            }
+            Vec3 origin = subLevel.logicalPose().transformPosition(plotPoint(subLevel.getPlot(), 0.5, 0.0, 0.0));
+            if (box.contains(origin.x, origin.y, origin.z)) {
+                var cart = EntityType.MINECART.create(level);
+                if (cart != null) {
+                    cart.moveTo(origin.x, origin.y, origin.z);
+                }
+                return cart;
+            }
+        }
+        return null;
+    }
+
     public static void onServerTick(ServerTickEvent.Post event) {
         List<AbstractMinecart> pending = new ArrayList<>(PENDING);
         PENDING.clear();
@@ -589,16 +630,52 @@ public final class SublevelCarts {
         }
     }
 
+    private static boolean jumpSupported(ServerLevel level, ServerSubLevel subLevel, MinecartHullBlockEntity be) {
+        var pose = subLevel.logicalPose();
+        var plot = subLevel.getPlot();
+        for (double lx : new double[]{0.2, 0.5, 0.8}) {
+            for (double lz : new double[]{-0.3, 0.0, 0.3}) {
+                Vec3 sample = pose.transformPosition(plotPoint(plot, lx, 0.0, lz));
+                BlockPos below = BlockPos.containing(sample.x, sample.y - 0.3, sample.z);
+                var belowFluid = level.getFluidState(below);
+                if (belowFluid.is(FluidTags.WATER)) {
+                    return true;
+                }
+                var shape = level.getBlockState(below).getCollisionShape(level, below);
+                if (!shape.isEmpty() && sample.y - (below.getY() + shape.max(Direction.Axis.Y)) <= 0.35) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static void stepSim(ServerLevel level, ServerSubLevel subLevel, FrameState frame, MinecartHullBlockEntity be, RigidBodyHandle handle) {
         var plot = subLevel.getPlot();
         Vec3 originWorld = subLevel.logicalPose().transformPosition(plotPoint(plot, 0.5, 0.0, 0.0));
         if (frame.jumpAirborne) {
+            TrackInfo below = trackAt(level, originWorld.x, originWorld.y, originWorld.z);
+            double gap = below != null ? originWorld.y - (below.projected().y + frame.jumpSurfaceOff) : Double.NaN;
+            if (!frame.jumpArmed && (originWorld.y > frame.jumpStartY + 0.02 || gap > 0.02)) {
+                frame.jumpArmed = true;
+            }
             if (handle != null) {
                 double vy = handle.getLinearVelocity(new Vector3d()).y;
-                if (!frame.jumpArmed && originWorld.y > frame.jumpStartY + 0.02) {
-                    frame.jumpArmed = true;
+                boolean landed = false;
+                if (below != null) {
+                    if (vy < 0.5 && !Double.isNaN(frame.jumpPrevGap) && frame.jumpPrevGap > 0.0 && gap <= 0.0) {
+                        landed = true;
+                        frame.jumpLandWide = true;
+                    }
+                    frame.jumpPrevGap = gap;
+                } else {
+                    frame.jumpPrevGap = Double.NaN;
                 }
-                if (frame.jumpArmed && vy < 0.5 && originWorld.y <= frame.jumpStartY + 0.02) {
+                if (!landed && vy < 0.5 && (below == null || gap <= 0.02) && jumpSupported(level, subLevel, be)) {
+                    landed = true;
+                    frame.jumpLandWide = below != null && originWorld.y > below.projected().y - 1.0;
+                }
+                if (landed) {
                     frame.jumpAirborne = false;
                     frame.jumpArmed = false;
                 }
@@ -632,7 +709,10 @@ public final class SublevelCarts {
         }
         frame.occupied = occupied;
         frame.driver = pushPlayer;
-        TrackInfo info = trackAt(level, originWorld.x, originWorld.y, originWorld.z);
+        TrackInfo info = frame.jumpLandWide
+                ? trackAt(level, originWorld.x, originWorld.y, originWorld.z)
+                : vanillaTrackAt(level, originWorld.x, originWorld.y, originWorld.z);
+        frame.jumpLandWide = false;
         if (info == null) {
             frame.onRail = false;
             return;
@@ -717,6 +797,10 @@ public final class SublevelCarts {
         delta.y = 0.0;
 
         Vec3 newGetPos = projectOnRail(info.railPos().getX(), info.railPos().getY(), info.railPos().getZ(), info.exit1(), info.exit2(), frame.simPos.x, frame.simPos.z);
+        TrackInfo movedInfo = vanillaTrackAt(level, frame.simPos.x, frame.simPos.y, frame.simPos.z);
+        if (movedInfo != null) {
+            newGetPos = movedInfo.projected();
+        }
         double hd2 = Math.hypot(delta.x, delta.z);
         if (hd2 > 0.0) {
             double d17 = (startGetPos.y - newGetPos.y) * 0.05;
@@ -960,7 +1044,11 @@ public final class SublevelCarts {
             impulse.x += (clampedX - linVel.x) * mass;
             impulse.z += (clampedZ - linVel.z) * mass;
             double scale = Math.pow(0.95, sdt * 20.0) - 1.0;
-            impulse.add(new Vector3d(clampedX, linVel.y, clampedZ).mul(scale * mass));
+            if (frame.jumpAirborne) {
+                impulse.y += linVel.y * scale * mass;
+            } else {
+                impulse.add(new Vector3d(clampedX, linVel.y, clampedZ).mul(scale * mass));
+            }
             var local = pose.transformNormalInverse(impulse, new Vector3d());
             handle.applyLinearAndAngularImpulse(local, new Vector3d(), true);
             if (frame.occupied) {
