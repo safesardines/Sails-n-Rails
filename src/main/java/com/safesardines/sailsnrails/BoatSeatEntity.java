@@ -1,12 +1,16 @@
 package com.safesardines.sailsnrails;
 
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import java.util.List;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.EntityTypeTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PlayerRideableJumping;
@@ -39,6 +43,38 @@ public class BoatSeatEntity extends Entity implements PlayerRideableJumping {
     }
 
     @Override
+    protected Vec3 getPassengerAttachmentPoint(Entity entity, EntityDimensions dimensions, float partialTick) {
+        return Vec3.ZERO;
+    }
+
+    @Override
+    protected void positionRider(Entity passenger, MoveFunction callback) {
+        if (this.hasPassenger(passenger)) {
+            double heightOffset = this.getPassengerRidingPosition(passenger).y - passenger.getVehicleAttachmentPoint(this).y;
+            callback.accept(passenger, this.getX(), heightOffset, this.getZ());
+            if (!passenger.getType().is(EntityTypeTags.CAN_TURN_IN_BOATS)) {
+                this.clampRotation(passenger);
+            }
+        }
+    }
+
+    @Override
+    public void onPassengerTurned(Entity passenger) {
+        if (!passenger.getType().is(EntityTypeTags.CAN_TURN_IN_BOATS)) {
+            this.clampRotation(passenger);
+        }
+    }
+
+    private void clampRotation(Entity passenger) {
+        passenger.setYBodyRot(0.0F);
+        float f = Mth.wrapDegrees(passenger.getYRot());
+        float f1 = Mth.clamp(f, -105.0F, 105.0F);
+        passenger.yRotO += f1 - f;
+        passenger.setYRot(passenger.getYRot() + f1 - f);
+        passenger.setYHeadRot(passenger.getYRot());
+    }
+
+    @Override
     public boolean canJump() {
         return true;
     }
@@ -51,7 +87,7 @@ public class BoatSeatEntity extends Entity implements PlayerRideableJumping {
     public void handleStartJump(int jumpPower) {
         if (this.level() instanceof ServerLevel serverLevel) {
             SubLevel subLevel = Sable.HELPER.getContaining(serverLevel, this.blockPosition());
-            if (subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel serverSub
+            if (subLevel instanceof ServerSubLevel serverSub
                     && SublevelBoats.isDriverSeat(serverLevel, serverSub, this)) {
                 SublevelBoats.jump(serverLevel, serverSub, jumpPower);
             }
@@ -70,6 +106,18 @@ public class BoatSeatEntity extends Entity implements PlayerRideableJumping {
             }
         }
         return null;
+    }
+
+    @Override
+    public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
+        SubLevel subLevel = Sable.HELPER.getContaining(this.level(), this.blockPosition());
+        if (subLevel == null) {
+            return super.getDismountLocationForPassenger(passenger);
+        }
+
+        Vec3 local = subLevel.logicalPose().transformPositionInverse(this.position());
+        Vec3 out = new Vec3(local.x, local.y + 0.39, local.z);
+        return subLevel.logicalPose().transformPosition(out);
     }
 
     @Override

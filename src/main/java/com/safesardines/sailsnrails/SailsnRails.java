@@ -1,9 +1,11 @@
 package com.safesardines.sailsnrails;
 
 import com.safesardines.sailsnrails.client.BoatHullRenderer;
+import com.safesardines.sailsnrails.client.BoatSeatRenderer;
 import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
+import net.minecraft.client.renderer.entity.EntityRenderers;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -79,6 +81,7 @@ public class SailsnRails {
         @SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event) {
             BlockEntityRenderers.register(BOAT_HULL_BE.get(), BoatHullRenderer::new);
+            EntityRenderers.register(BOAT_SEAT.get(), BoatSeatRenderer::new);
             NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> {
                 var player = Minecraft.getInstance().player;
                 if (player != null && player.getVehicle() instanceof BoatSeatEntity) {
