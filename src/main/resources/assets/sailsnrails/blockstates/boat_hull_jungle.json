@@ -1,0 +1,16 @@
+{
+    "variants": {
+        "part=port_stern": {
+            "model": "sailsnrails:block/boat_hull_jungle"
+        },
+        "part=port_bow": {
+            "model": "sailsnrails:block/boat_hull_jungle"
+        },
+        "part=starboard_stern": {
+            "model": "sailsnrails:block/boat_hull_jungle"
+        },
+        "part=starboard_bow": {
+            "model": "sailsnrails:block/boat_hull_jungle"
+        }
+    }
+}

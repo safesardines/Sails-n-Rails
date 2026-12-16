@@ -30,6 +30,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.entity.vehicle.ChestBoat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -92,7 +93,7 @@ public final class SublevelBoats {
         var accessor = plot.getEmbeddedLevelAccessor();
         for (BoatHullBlock.Part part : BoatHullBlock.Part.values()) {
             BlockPos pos = new BlockPos(part.dx, 0, part.dz);
-            accessor.setBlock(pos, SailsnRails.BOAT_HULL.get().defaultBlockState()
+            accessor.setBlock(pos, SailsnRails.boatHullFor(boatType).defaultBlockState()
                     .setValue(BoatHullBlock.PART, part), 3);
         }
         subLevel.updateLastPose();
@@ -122,6 +123,13 @@ public final class SublevelBoats {
             return;
         }
         List<Entity> passengers = List.copyOf(boat.getPassengers());
+        if (boat instanceof ChestBoat) {
+            for (Entity passenger : passengers) {
+                passenger.stopRiding();
+            }
+            boat.discard();
+            return;
+        }
         Boat.Type type = boat.getVariant();
         if (type == null) {
             type = Boat.Type.OAK;
@@ -237,6 +245,13 @@ public final class SublevelBoats {
         return entity.level().getBlockState(tracking.getPlot().getCenterBlock()).getBlock() instanceof BoatHullBlock;
     }
 
+    private static ItemStack boatDrop(ServerLevel level, ServerSubLevel subLevel) {
+        if (level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be) {
+            return new ItemStack(SailsnRails.itemFor(be.boatType));
+        }
+        return new ItemStack(SailsnRails.itemFor(Boat.Type.OAK));
+    }
+
     public static boolean pickup(Level level, BlockPos plotPos, Player player) {
         if (!(level instanceof ServerLevel serverLevel)) {
             return true;
@@ -245,7 +260,7 @@ public final class SublevelBoats {
         if (subLevel == null || subLevel.isRemoved()) {
             return false;
         }
-        ItemStack stack = new ItemStack(Items.OAK_BOAT);
+        ItemStack stack = boatDrop(serverLevel, subLevel);
         removeBoat(serverLevel, subLevel);
         if (player instanceof ServerPlayer serverPlayer && !serverPlayer.getInventory().add(stack)) {
             serverPlayer.drop(stack, false);
@@ -594,7 +609,7 @@ public final class SublevelBoats {
         if (damage >= 10.0F) {
             DAMAGE.remove(subLevel.getUniqueId());
             Vec3 globalPos = JOMLConversion.toMojang(subLevel.logicalPose().position());
-            ItemStack stack = new ItemStack(Items.OAK_BOAT);
+            ItemStack stack = boatDrop(serverLevel, serverSub);
             serverLevel.playSound(null, globalPos.x, globalPos.y + 0.3, globalPos.z,
                     serverLevel.getBlockState(serverSub.getPlot().getCenterBlock()).getSoundType().getBreakSound(),
                     SoundSource.BLOCKS, 1.0F, 1.0F);

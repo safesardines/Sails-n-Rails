@@ -1,0 +1,16 @@
+{
+    "variants": {
+        "part=port_stern": {
+            "model": "sailsnrails:block/boat_hull_dark_oak"
+        },
+        "part=port_bow": {
+            "model": "sailsnrails:block/boat_hull_dark_oak"
+        },
+        "part=starboard_stern": {
+            "model": "sailsnrails:block/boat_hull_dark_oak"
+        },
+        "part=starboard_bow": {
+            "model": "sailsnrails:block/boat_hull_dark_oak"
+        }
+    }
+}
