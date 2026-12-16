@@ -77,6 +77,7 @@ public final class SublevelBoats {
 
     private static final Map<UUID, Anchor> ANCHORS = new HashMap<>();
     private static final Map<UUID, Double> SUBMERGED_FRAC = new HashMap<>();
+    private static final Map<UUID, float[]> PADDLE_PHASE = new HashMap<>();
 
     private static final Map<UUID, Float> DAMAGE = new HashMap<>();
 
@@ -348,6 +349,7 @@ public final class SublevelBoats {
         ANCHORS.remove(subLevel.getUniqueId());
         DAMAGE.remove(subLevel.getUniqueId());
         SUBMERGED_FRAC.remove(subLevel.getUniqueId());
+        PADDLE_PHASE.remove(subLevel.getUniqueId());
         SubLevelContainer.getContainer(serverLevel).removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
     }
 
@@ -378,6 +380,7 @@ public final class SublevelBoats {
         ANCHORS.clear();
         DAMAGE.clear();
         SUBMERGED_FRAC.clear();
+        PADDLE_PHASE.clear();
     }
 
     public static void prePhysicsTick(ForgeSablePrePhysicsTickEvent event) {
@@ -391,6 +394,7 @@ public final class SublevelBoats {
             if (subLevel == null || subLevel.isRemoved() || subLevel.getLevel() != level) {
                 continue;
             }
+            tickPaddleSounds(level, subLevel, dt);
             applyThrust(system, level, subLevel, dt);
         }
     }
@@ -662,6 +666,48 @@ public final class SublevelBoats {
     private static void setPaddles(ServerLevel level, LevelPlot plot, int left, int right) {
         if (level.getBlockEntity(plot.getCenterBlock()) instanceof BoatHullBlockEntity be) {
             be.setPaddleState(left, right);
+        }
+    }
+
+    public static void tickPaddleSounds(ServerLevel level, ServerSubLevel subLevel, double dt) {
+        if (!(level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be)) {
+            return;
+        }
+        int[] dirs = {be.paddleLeft, be.paddleRight};
+        float[] phases = PADDLE_PHASE.computeIfAbsent(subLevel.getUniqueId(), k -> new float[2]);
+        var pose = subLevel.logicalPose();
+        Vec3 pos = JOMLConversion.toMojang(pose.position());
+        var orient = pose.orientation();
+        double fwdX = 2.0 * (orient.x() * orient.z() + orient.w() * orient.y());
+        double fwdZ = 1.0 - 2.0 * (orient.x() * orient.x() + orient.y() * orient.y());
+        double fhLen = Math.hypot(fwdX, fwdZ);
+        double fhx = fhLen > 1.0E-6 ? fwdX / fhLen : 0.0;
+        double fhz = fhLen > 1.0E-6 ? fwdZ / fhLen : 1.0;
+        double[] split = null;
+        for (int i = 0; i < 2; i++) {
+            if (dirs[i] == 0) {
+                phases[i] = 0.0F;
+                continue;
+            }
+            float prev = phases[i];
+            float next = prev + (float) (Math.PI / 8.0) * (float) (dt * 20.0);
+            phases[i] = next;
+            double twoPi = Math.PI * 2.0;
+            if (prev % twoPi > Math.PI / 4.0 || next % twoPi < Math.PI / 4.0) {
+                continue;
+            }
+            if (split == null) {
+                split = supportSplit(level, pose, subLevel.getPlot());
+            }
+            var event = split[0] > 0.0 ? SoundEvents.BOAT_PADDLE_WATER
+                    : split[1] > 0.0 ? SoundEvents.BOAT_PADDLE_LAND : null;
+            if (event == null) {
+                continue;
+            }
+            double ox = i == 1 ? -fhz : fhz;
+            double oz = i == 1 ? fhx : -fhx;
+            level.playSound(null, pos.x + ox, pos.y + 0.3, pos.z + oz, event,
+                    SoundSource.NEUTRAL, 1.0F, 0.8F + 0.4F * level.getRandom().nextFloat());
         }
     }
 

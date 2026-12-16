@@ -2,6 +2,7 @@ package com.safesardines.sailsnrails;
 
 import com.safesardines.sailsnrails.client.BoatHullRenderer;
 import com.safesardines.sailsnrails.client.BoatSeatRenderer;
+import com.safesardines.sailsnrails.client.CartSounds;
 import com.safesardines.sailsnrails.client.MinecartHullRenderer;
 import com.safesardines.sailsnrails.client.MinecartSeatRenderer;
 import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent;
@@ -185,6 +186,7 @@ public class SailsnRails {
             BlockEntityRenderers.register(MINECART_HULL_BE.get(), MinecartHullRenderer::new);
             EntityRenderers.register(BOAT_SEAT.get(), BoatSeatRenderer::new);
             EntityRenderers.register(MINECART_SEAT.get(), MinecartSeatRenderer::new);
+            NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> CartSounds.tick());
             NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> {
                 var player = Minecraft.getInstance().player;
                 if (player != null && (player.getVehicle() instanceof BoatSeatEntity || player.getVehicle() instanceof MinecartSeatEntity)) {
