@@ -98,6 +98,16 @@ public class BoatHullBlock extends Block implements EntityBlock, BlockSubLevelCo
 
     public final Boat.Type boatType;
 
+    @Override
+    protected void spawnDestroyParticles(Level level, Player player, BlockPos pos, BlockState state) {
+        var part = state.getValue(PART);
+        var center = pos.offset(-part.dx(), 0, -part.dz());
+        if (level.getBlockEntity(center) instanceof BoatHullBlockEntity be && be.boatParticle != null) {
+            return;
+        }
+        super.spawnDestroyParticles(level, player, pos, state);
+    }
+
     public BoatHullBlock(Properties properties, Boat.Type boatType) {
         super(properties);
         this.boatType = boatType;

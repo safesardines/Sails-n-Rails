@@ -16,6 +16,11 @@ public class BoatHullBlockEntity extends BlockEntity {
     public int paddleLeft;
     public int paddleRight;
     public Boat.Type boatType = Boat.Type.OAK;
+    public String boatTexture;
+    public String boatLayer;
+    public boolean boatRaft;
+    public String boatItemId;
+    public String boatParticle;
     public boolean supported;
     public double phaseLeft;
     public double phaseRight;
@@ -57,6 +62,19 @@ public class BoatHullBlockEntity extends BlockEntity {
         tag.putInt("PaddleRight", this.paddleRight);
         tag.putBoolean("Supported", this.supported);
         tag.putString("BoatType", this.boatType.getSerializedName());
+        if (this.boatTexture != null) {
+            tag.putString("BoatTexture", this.boatTexture);
+        }
+        if (this.boatLayer != null) {
+            tag.putString("BoatLayer", this.boatLayer);
+        }
+        tag.putBoolean("BoatRaft", this.boatRaft);
+        if (this.boatItemId != null) {
+            tag.putString("BoatItemId", this.boatItemId);
+        }
+        if (this.boatParticle != null) {
+            tag.putString("BoatParticle", this.boatParticle);
+        }
     }
 
     @Override
@@ -72,6 +90,15 @@ public class BoatHullBlockEntity extends BlockEntity {
                 break;
             }
         }
+        String texture = tag.getString("BoatTexture");
+        this.boatTexture = texture.isEmpty() ? null : texture;
+        String layer = tag.getString("BoatLayer");
+        this.boatLayer = layer.isEmpty() ? null : layer;
+        this.boatRaft = tag.getBoolean("BoatRaft");
+        String itemId = tag.getString("BoatItemId");
+        this.boatItemId = itemId.isEmpty() ? null : itemId;
+        String particle = tag.getString("BoatParticle");
+        this.boatParticle = particle.isEmpty() ? null : particle;
     }
 
     @Override

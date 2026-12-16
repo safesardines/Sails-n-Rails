@@ -18,7 +18,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -118,24 +125,79 @@ public final class SublevelBoats {
         }
     }
 
+    private record ForeignBoat(String texture, String layer, boolean raft, String itemId, String particle) {
+    }
+
+    private static ForeignBoat foreignBoatType(Boat boat) {
+        try {
+            Object type = boat.getClass().getMethod("getBoatType").invoke(boat);
+            if (type == null) {
+                return null;
+            }
+            var typeClass = type.getClass();
+            var texture = (ResourceLocation) typeClass.getMethod("getTexture").invoke(type);
+            Object layerObj = typeClass.getMethod("getBoatModelLayerLocation").invoke(type);
+            var layerLoc = (ResourceLocation) layerObj.getClass().getMethod("getModel").invoke(layerObj);
+            var layerName = (String) layerObj.getClass().getMethod("getLayer").invoke(layerObj);
+            boolean raft = (Boolean) typeClass.getMethod("isRaft").invoke(type);
+            String itemId = null;
+            String particle = null;
+            try {
+                Object item = typeClass.getMethod("getBoatItem").invoke(type);
+                if (item != null) {
+                    itemId = BuiltInRegistries.ITEM.getKey((Item) item).toString();
+                }
+            } catch (ReflectiveOperationException ignored) {
+            }
+            try {
+                Object plankItem = typeClass.getMethod("getPlankItem").invoke(type);
+                if (plankItem instanceof Item plank) {
+                    var plankBlock = Block.byItem(plank);
+                    if (plankBlock != Blocks.AIR) {
+                        particle = BuiltInRegistries.BLOCK.getKey(plankBlock).toString();
+                    }
+                }
+            } catch (ReflectiveOperationException ignored) {
+            }
+            return new ForeignBoat(texture.toString(), layerLoc + "#" + layerName, raft, itemId, particle);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
     private static void convertBoat(ServerLevel level, Boat boat) {
         if (boat.isRemoved() || Sable.HELPER.getContaining(boat) != null) {
             return;
         }
         List<Entity> passengers = List.copyOf(boat.getPassengers());
-        if (boat instanceof ChestBoat) {
+        if (boat instanceof ChestBoat || boat.getClass().getSimpleName().contains("ChestBoat")) {
             for (Entity passenger : passengers) {
                 passenger.stopRiding();
             }
             boat.discard();
             return;
         }
+        String className = boat.getClass().getSimpleName();
+        if (className.contains("FurnaceBoat") || className.contains("LargeBoat")) {
+            return;
+        }
+        ForeignBoat foreign = foreignBoatType(boat);
         Boat.Type type = boat.getVariant();
         if (type == null) {
             type = Boat.Type.OAK;
         }
         Vec3 pos = boat.position();
         ServerSubLevel subLevel = create(level, pos, boat.getYRot(), type);
+        if (foreign != null && level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be) {
+            be.boatTexture = foreign.texture();
+            be.boatLayer = foreign.layer();
+            be.boatRaft = foreign.raft();
+            be.boatItemId = foreign.itemId();
+            be.boatParticle = foreign.particle();
+            be.setChanged();
+            var center = subLevel.getPlot().getCenterBlock();
+            level.sendBlockUpdated(center, be.getBlockState(), be.getBlockState(), 3);
+        }
         var system = SubLevelPhysicsSystem.get(level);
         var handle = system != null ? system.getPhysicsHandle(subLevel) : null;
         if (handle != null) {
@@ -247,6 +309,13 @@ public final class SublevelBoats {
 
     private static ItemStack boatDrop(ServerLevel level, ServerSubLevel subLevel) {
         if (level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be) {
+            if (be.boatItemId != null) {
+                var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(be.boatItemId));
+                if (item != null) {
+                    return new ItemStack(item);
+                }
+                return new ItemStack(Items.OAK_BOAT);
+            }
             return new ItemStack(SailsnRails.itemFor(be.boatType));
         }
         return new ItemStack(SailsnRails.itemFor(Boat.Type.OAK));
@@ -613,6 +682,13 @@ public final class SublevelBoats {
             serverLevel.playSound(null, globalPos.x, globalPos.y + 0.3, globalPos.z,
                     serverLevel.getBlockState(serverSub.getPlot().getCenterBlock()).getSoundType().getBreakSound(),
                     SoundSource.BLOCKS, 1.0F, 1.0F);
+            if (serverLevel.getBlockEntity(serverSub.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be && be.boatParticle != null) {
+                var particleBlock = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(be.boatParticle));
+                if (particleBlock != null && particleBlock != Blocks.AIR) {
+                    serverLevel.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, particleBlock.defaultBlockState()),
+                            globalPos.x, globalPos.y + 0.3, globalPos.z, 30, 0.4, 0.3, 0.4, 0.05);
+                }
+            }
             removeBoat(serverLevel, serverSub);
             serverLevel.addFreshEntity(new ItemEntity(serverLevel,
                     globalPos.x, globalPos.y + 0.5, globalPos.z, stack));

@@ -9,10 +9,13 @@ import com.safesardines.sailsnrails.BoatHullBlockEntity;
 import com.safesardines.sailsnrails.SailsnRails;
 import com.safesardines.sailsnrails.mixin.LevelRendererDestroyAccessor;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.BoatModel;
 import net.minecraft.client.model.ListModel;
 import net.minecraft.client.model.RaftModel;
+import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -33,6 +36,7 @@ public class BoatHullRenderer implements BlockEntityRenderer<BoatHullBlockEntity
     }
 
     private final EnumMap<Boat.Type, Variant> variants = new EnumMap<>(Boat.Type.class);
+    private final Map<String, Variant> foreignVariants = new HashMap<>();
     private final BlockEntityRendererProvider.Context context;
 
     public BoatHullRenderer(BlockEntityRendererProvider.Context context) {
@@ -68,6 +72,34 @@ public class BoatHullRenderer implements BlockEntityRenderer<BoatHullBlockEntity
     }
 
     private Variant resolveVariant(BoatHullBlockEntity be) {
+        if (be.boatTexture != null && be.boatLayer != null) {
+            String key = be.boatTexture + "|" + be.boatLayer + "|" + be.boatRaft;
+            Variant cached = this.foreignVariants.get(key);
+            if (cached != null) {
+                return cached;
+            }
+            try {
+                int hash = be.boatLayer.indexOf('#');
+                var root = this.context.bakeLayer(new ModelLayerLocation(ResourceLocation.parse(be.boatLayer.substring(0, hash)), be.boatLayer.substring(hash + 1)));
+                ListModel<Boat> model = be.boatRaft ? new RaftModel(root) : new BoatModel(root);
+                ModelPart waterPatch = null;
+                try {
+                    waterPatch = root.getChild("water_patch");
+                } catch (RuntimeException ignored) {
+                }
+                ModelPart leftPaddle = root.getChild("left_paddle");
+                ModelPart rightPaddle = root.getChild("right_paddle");
+                Variant variant = new Variant(model, leftPaddle, rightPaddle, waterPatch, ResourceLocation.parse(be.boatTexture));
+                this.foreignVariants.put(key, variant);
+                return variant;
+            } catch (RuntimeException e) {
+                Variant oak = this.variants.get(Boat.Type.OAK);
+                if (oak != null) {
+                    this.foreignVariants.put(key, oak);
+                }
+                return oak;
+            }
+        }
         Variant variant = be.boatType != null ? this.variants.get(be.boatType) : null;
         return variant != null ? variant : this.variants.get(Boat.Type.OAK);
     }

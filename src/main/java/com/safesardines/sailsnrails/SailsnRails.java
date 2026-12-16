@@ -5,15 +5,18 @@ import com.safesardines.sailsnrails.client.BoatSeatRenderer;
 import com.safesardines.sailsnrails.client.MinecartHullRenderer;
 import com.safesardines.sailsnrails.client.MinecartSeatRenderer;
 import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent;
+import com.safesardines.sailsnrails.mixin.BoatItemAccessor;
 import java.util.EnumMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import net.minecraft.client.renderer.entity.EntityRenderers;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.BoatItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -86,11 +89,12 @@ public class SailsnRails {
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BoatHullBlockEntity>> BOAT_HULL_BE = BLOCK_ENTITY_TYPES.register("boat_hull",
             () -> BlockEntityType.Builder.of(BoatHullBlockEntity::new, BOAT_HULL.get(), BOAT_HULL_SPRUCE.get(), BOAT_HULL_BIRCH.get(), BOAT_HULL_JUNGLE.get(), BOAT_HULL_ACACIA.get(), BOAT_HULL_DARK_OAK.get(), BOAT_HULL_MANGROVE.get(), BOAT_HULL_CHERRY.get(), BOAT_HULL_BAMBOO.get()).build(null));
-    private static final EnumMap<Boat.Type, Item> boatItems = new EnumMap<>(Boat.Type.class);
+    private static EnumMap<Boat.Type, Item> boatItems;
 
-    public static Item itemFor(Boat.Type type) {
+    public static synchronized Item itemFor(Boat.Type type) {
         var items = boatItems;
-        if (items.isEmpty()) {
+        if (items == null) {
+            items = new EnumMap<>(Boat.Type.class);
             items.put(Boat.Type.OAK, Items.OAK_BOAT);
             items.put(Boat.Type.SPRUCE, Items.SPRUCE_BOAT);
             items.put(Boat.Type.BIRCH, Items.BIRCH_BOAT);
@@ -100,6 +104,12 @@ public class SailsnRails {
             items.put(Boat.Type.MANGROVE, Items.MANGROVE_BOAT);
             items.put(Boat.Type.CHERRY, Items.CHERRY_BOAT);
             items.put(Boat.Type.BAMBOO, Items.BAMBOO_RAFT);
+            for (Item item : BuiltInRegistries.ITEM) {
+                if (item instanceof BoatItem boatItem && !((BoatItemAccessor) boatItem).sailsnrails$hasChest()) {
+                    items.putIfAbsent(((BoatItemAccessor) boatItem).sailsnrails$boatType(), item);
+                }
+            }
+            boatItems = items;
         }
         return items.getOrDefault(type, Items.OAK_BOAT);
     }
