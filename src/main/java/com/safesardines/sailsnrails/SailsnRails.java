@@ -65,6 +65,10 @@ public class SailsnRails {
             () -> new BoatHullBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(-1.0F, 3600000.0F).noOcclusion(), Boat.Type.DARK_OAK));
     public static final DeferredBlock<BoatHullBlock> BOAT_HULL_MANGROVE = BLOCKS.register("boat_hull_mangrove",
             () -> new BoatHullBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(-1.0F, 3600000.0F).noOcclusion(), Boat.Type.MANGROVE));
+    public static final DeferredBlock<BoatHullBlock> BOAT_HULL_CHERRY = BLOCKS.register("boat_hull_cherry",
+            () -> new BoatHullBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(-1.0F, 3600000.0F).noOcclusion(), Boat.Type.CHERRY));
+    public static final DeferredBlock<BoatHullBlock> BOAT_HULL_BAMBOO = BLOCKS.register("boat_hull_bamboo",
+            () -> new BoatHullBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(-1.0F, 3600000.0F).noOcclusion(), Boat.Type.BAMBOO));
 
     public static Block boatHullFor(Boat.Type type) {
         return switch (type) {
@@ -74,12 +78,14 @@ public class SailsnRails {
             case ACACIA -> BOAT_HULL_ACACIA.get();
             case DARK_OAK -> BOAT_HULL_DARK_OAK.get();
             case MANGROVE -> BOAT_HULL_MANGROVE.get();
+            case CHERRY -> BOAT_HULL_CHERRY.get();
+            case BAMBOO -> BOAT_HULL_BAMBOO.get();
             default -> BOAT_HULL.get();
         };
     }
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BoatHullBlockEntity>> BOAT_HULL_BE = BLOCK_ENTITY_TYPES.register("boat_hull",
-            () -> BlockEntityType.Builder.of(BoatHullBlockEntity::new, BOAT_HULL.get(), BOAT_HULL_SPRUCE.get(), BOAT_HULL_BIRCH.get(), BOAT_HULL_JUNGLE.get(), BOAT_HULL_ACACIA.get(), BOAT_HULL_DARK_OAK.get(), BOAT_HULL_MANGROVE.get()).build(null));
+            () -> BlockEntityType.Builder.of(BoatHullBlockEntity::new, BOAT_HULL.get(), BOAT_HULL_SPRUCE.get(), BOAT_HULL_BIRCH.get(), BOAT_HULL_JUNGLE.get(), BOAT_HULL_ACACIA.get(), BOAT_HULL_DARK_OAK.get(), BOAT_HULL_MANGROVE.get(), BOAT_HULL_CHERRY.get(), BOAT_HULL_BAMBOO.get()).build(null));
     private static final EnumMap<Boat.Type, Item> boatItems = new EnumMap<>(Boat.Type.class);
 
     public static Item itemFor(Boat.Type type) {
