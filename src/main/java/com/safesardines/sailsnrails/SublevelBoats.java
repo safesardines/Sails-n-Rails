@@ -1,6 +1,7 @@
 package com.safesardines.sailsnrails;
 
 import dev.ryanhcode.sable.Sable;
+import com.safesardines.sailsnrails.mixin.AbstractArrowAccessor;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.JOMLConversion;
@@ -35,6 +36,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.vehicle.ChestBoat;
@@ -339,6 +341,26 @@ public final class SublevelBoats {
     }
 
     private static void removeBoat(ServerLevel serverLevel, ServerSubLevel subLevel) {
+        // this should stop duping i hope
+        Vec3 corner = Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock());
+        var arrowBox = new AABB(corner.x - 2.5, corner.y - 1.0, corner.z - 2.5, corner.x + 2.5, corner.y + 2.5, corner.z + 2.5);
+        for (AbstractArrow arrow : serverLevel.getEntitiesOfClass(AbstractArrow.class, arrowBox)) {
+            if (Sable.HELPER.getContaining(serverLevel, arrow.position()) != subLevel) {
+                continue;
+            }
+            var arrowAccessor = (AbstractArrowAccessor) arrow;
+            if (!arrowAccessor.sailsnrails$inGround()) {
+                continue;
+            }
+            if (arrow.pickup == AbstractArrow.Pickup.ALLOWED) {
+                ItemStack stack = arrowAccessor.sailsnrails$getPickupItem();
+                if (stack != null && !stack.isEmpty()) {
+                    Vec3 worldPos = subLevel.logicalPose().transformPosition(arrow.position());
+                    serverLevel.addFreshEntity(new ItemEntity(serverLevel, worldPos.x, worldPos.y, worldPos.z, stack.copy()));
+                }
+            }
+            arrow.discard();
+        }
         for (BoatSeatEntity seat : seats(serverLevel, subLevel)) {
             for (Entity passenger : List.copyOf(seat.getPassengers())) {
                 passenger.stopRiding();
@@ -708,6 +730,12 @@ public final class SublevelBoats {
             double oz = i == 1 ? fhx : -fhx;
             level.playSound(null, pos.x + ox, pos.y + 0.3, pos.z + oz, event,
                     SoundSource.NEUTRAL, 1.0F, 0.8F + 0.4F * level.getRandom().nextFloat());
+        }
+    }
+
+    public static void hurtProjectile(Level level, BlockPos plotPos, Player player, int vanillaDamage) {
+        if (vanillaDamage > 0) {
+            hurt(level, plotPos, player, vanillaDamage * 2.5F);
         }
     }
 
