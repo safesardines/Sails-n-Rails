@@ -99,6 +99,7 @@ public final class SublevelCarts {
         final Quaterniond prevQuat = new Quaterniond();
         boolean desiredInit;
         long lastSimTick = -1;
+        long lastSyncTick = -1;
         double substepAccum;
         double prevComLocalY = Double.NaN;
         boolean comJumped;
@@ -217,6 +218,15 @@ public final class SublevelCarts {
                 return;
             }
             PENDING.add(cart);
+        } else if (event.getEntity() instanceof LivingEntity living) {
+            for (ServerSubLevel sub : CARTS.values()) {
+                if (sub.getLevel() != level || sub.isRemoved()) {
+                    continue;
+                }
+                if (level.getBlockEntity(sub.getPlot().getCenterBlock()) instanceof MinecartHullBlockEntity be && be.riders.contains(living.getUUID())) {
+                    syncRiders(level, sub, be, seats(level, sub), FRAMES.get(sub.getUniqueId()), true);
+                }
+            }
         }
     }
 
@@ -650,6 +660,55 @@ public final class SublevelCarts {
         return false;
     }
 
+    private static void syncRiders(ServerLevel level, ServerSubLevel subLevel, MinecartHullBlockEntity be, List<MinecartSeatEntity> seatList, FrameState frame, boolean forceRestore) {
+        boolean window = forceRestore || frame == null || frame.lastSyncTick != level.getGameTime() - 1;
+        if (frame != null) {
+            frame.lastSyncTick = level.getGameTime();
+        }
+        Map<UUID, Boolean> live = new LinkedHashMap<>();
+        for (MinecartSeatEntity seat : seatList) {
+            for (Entity passenger : seat.getPassengers()) {
+                live.put(passenger.getUUID(), passenger instanceof Player);
+            }
+        }
+        if (window) {
+            Vec3 seatPos = plotPoint(subLevel.getPlot(), 0.5, 0.094, 0.0);
+            for (UUID stored : new ArrayList<>(be.riders)) {
+                if (live.containsKey(stored)) {
+                    continue;
+                }
+                Entity entity = level.getEntity(stored);
+                if (entity == null || entity.isRemoved() || entity.getVehicle() != null) {
+                    continue;
+                }
+                if (entity.position().distanceToSqr(seatPos) >= 16.0) {
+                    continue;
+                }
+                MinecartSeatEntity seat = seatList.isEmpty() ? seatAt(level, subLevel, new Vec3(0.5, 0.094, 0.0)) : seatList.get(0);
+                seat.setPos(seatPos.x, seatPos.y, seatPos.z);
+                entity.startRiding(seat, true);
+                live.put(stored, entity instanceof Player);
+            }
+        }
+        List<UUID> keep = new ArrayList<>(live.keySet());
+        for (UUID stored : be.riders) {
+            if (!live.containsKey(stored) && be.riderPlayers.contains(stored) && level.getServer().getPlayerList().getPlayer(stored) == null) {
+                keep.add(stored);
+            }
+        }
+        if (!keep.equals(be.riders)) {
+            be.riders.clear();
+            be.riders.addAll(keep);
+            be.riderPlayers.clear();
+            for (UUID rider : keep) {
+                if (live.getOrDefault(rider, true)) {
+                    be.riderPlayers.add(rider);
+                }
+            }
+            be.setChanged();
+        }
+    }
+
     private static void stepSim(ServerLevel level, ServerSubLevel subLevel, FrameState frame, MinecartHullBlockEntity be, RigidBodyHandle handle) {
         var plot = subLevel.getPlot();
         Vec3 originWorld = subLevel.logicalPose().transformPosition(plotPoint(plot, 0.5, 0.0, 0.0));
@@ -709,6 +768,7 @@ public final class SublevelCarts {
         }
         frame.occupied = occupied;
         frame.driver = pushPlayer;
+        syncRiders(level, subLevel, be, seatList, frame, false);
         TrackInfo info = frame.jumpLandWide
                 ? trackAt(level, originWorld.x, originWorld.y, originWorld.z)
                 : vanillaTrackAt(level, originWorld.x, originWorld.y, originWorld.z);

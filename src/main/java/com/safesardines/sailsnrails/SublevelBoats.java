@@ -1,7 +1,7 @@
 package com.safesardines.sailsnrails;
 
-import dev.ryanhcode.sable.Sable;
 import com.safesardines.sailsnrails.mixin.AbstractArrowAccessor;
+import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.JOMLConversion;
@@ -16,18 +16,16 @@ import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -35,14 +33,20 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.WaterAnimal;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.vehicle.ChestBoat;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -59,10 +63,10 @@ public final class SublevelBoats {
     static final double CREEP_FORCE = 2.0;
     static final double SIDE_FORCE = 19.0;
     static final double GROUND_DRAG = 12.0;
+    static final double WATER_DRAG = 0.29;
     static final double ROT_DRAG = 2.6;
     static final double TILT_TORQUE = 1.15;
     static final double MID_AIR_YAW_TORQUE = 4.0;
-    static final double WATER_DRAG = 0.29;
 
     static final double SEGMENT_DISPLACEMENT = 0.090;
     static final double EXTRA_GRAVITY = 5.0;
@@ -70,6 +74,7 @@ public final class SublevelBoats {
     static final double SEGMENT_VERTICAL_DRAG = 0.95;
 
     private static final Map<UUID, ServerSubLevel> BOATS = new HashMap<>();
+    private static final Map<UUID, Long> RIDER_SYNC_TICKS = new HashMap<>();
     private static final List<Boat> PENDING_BOATS = new ArrayList<>();
 
     private static final class Anchor {
@@ -78,10 +83,9 @@ public final class SublevelBoats {
     }
 
     private static final Map<UUID, Anchor> ANCHORS = new HashMap<>();
+    private static final Map<UUID, Float> DAMAGE = new HashMap<>();
     private static final Map<UUID, Double> SUBMERGED_FRAC = new HashMap<>();
     private static final Map<UUID, float[]> PADDLE_PHASE = new HashMap<>();
-
-    private static final Map<UUID, Float> DAMAGE = new HashMap<>();
 
     private SublevelBoats() {
     }
@@ -120,10 +124,19 @@ public final class SublevelBoats {
             return;
         }
         if (event.getEntity() instanceof Boat boat) {
-            if (boat.getPassengers().isEmpty()) {
+            if (boat instanceof ChestBoat || boat.getPassengers().isEmpty()) {
                 convertBoat(level, boat);
             } else {
                 PENDING_BOATS.add(boat);
+            }
+        } else if (event.getEntity() instanceof LivingEntity living) {
+            for (ServerSubLevel sub : BOATS.values()) {
+                if (sub.getLevel() != level || sub.isRemoved()) {
+                    continue;
+                }
+                if (level.getBlockEntity(sub.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be && be.riderSlots.containsKey(living.getUUID())) {
+                    syncBoatRiders(level, sub, true);
+                }
             }
         }
     }
@@ -190,33 +203,46 @@ public final class SublevelBoats {
             type = Boat.Type.OAK;
         }
         Vec3 pos = boat.position();
-        ServerSubLevel subLevel = create(level, pos, boat.getYRot(), type);
-        if (foreign != null && level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be) {
-            be.boatTexture = foreign.texture();
-            be.boatLayer = foreign.layer();
-            be.boatRaft = foreign.raft();
-            be.boatItemId = foreign.itemId();
-            be.boatParticle = foreign.particle();
-            be.setChanged();
-            var center = subLevel.getPlot().getCenterBlock();
-            level.sendBlockUpdated(center, be.getBlockState(), be.getBlockState(), 3);
-        }
-        var system = SubLevelPhysicsSystem.get(level);
-        var handle = system != null ? system.getPhysicsHandle(subLevel) : null;
-        if (handle != null) {
-            Vec3 velocity = boat.getDeltaMovement();
-            handle.addLinearAndAngularVelocity(new Vector3d(velocity.x, velocity.y, velocity.z), new Vector3d());
+        ServerSubLevel subLevel;
+        try {
+            subLevel = create(level, pos, boat.getYRot(), type);
+            if (foreign != null && level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be) {
+                be.boatTexture = foreign.texture();
+                be.boatLayer = foreign.layer();
+                be.boatRaft = foreign.raft();
+                be.boatItemId = foreign.itemId();
+                be.boatParticle = foreign.particle();
+                be.setChanged();
+                var center = subLevel.getPlot().getCenterBlock();
+                level.sendBlockUpdated(center, be.getBlockState(), be.getBlockState(), 3);
+            }
+            var system = SubLevelPhysicsSystem.get(level);
+            var handle = system != null ? system.getPhysicsHandle(subLevel) : null;
+            if (handle != null) {
+                Vec3 velocity = boat.getDeltaMovement();
+                handle.addLinearAndAngularVelocity(new Vector3d(velocity.x, velocity.y, velocity.z), new Vector3d());
+            }
+        } catch (RuntimeException e) {
+            return;
         }
         for (Entity passenger : passengers) {
             passenger.stopRiding();
         }
         boat.discard();
+        BoatSeatEntity firstSeat = null;
         int seatCount = 0;
         for (Entity passenger : passengers) {
             if (!passenger.isAlive() || seatCount >= 2) {
                 continue;
             }
+            if (seatCount == 1 && firstSeat != null) {
+                Vec3 firstPos = plotPoint(subLevel.getPlot(), 0.0, 0.19, 0.2);
+                firstSeat.setPos(firstPos.x, firstPos.y, firstPos.z);
+            }
             BoatSeatEntity seat = seatAt(level, subLevel, new Vec3(0.0, 0.19, seatCount == 0 ? 0.0 : -0.6));
+            if (seatCount == 0) {
+                firstSeat = seat;
+            }
             passenger.startRiding(seat, true);
             seatCount++;
         }
@@ -242,12 +268,19 @@ public final class SublevelBoats {
     }
 
     public static BoatSeatEntity driverSeat(ServerLevel level, ServerSubLevel subLevel) {
+        BoatSeatEntity best = null;
+        double bestZ = Double.NEGATIVE_INFINITY;
+        double cornerZ = Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()).z;
         for (BoatSeatEntity candidate : seats(level, subLevel)) {
             if (candidate.getControllingPassenger() instanceof ServerPlayer) {
-                return candidate;
+                double z = candidate.getZ() - cornerZ;
+                if (z > bestZ) {
+                    bestZ = z;
+                    best = candidate;
+                }
             }
         }
-        return null;
+        return best;
     }
 
     public static boolean isDriverSeat(ServerLevel level, ServerSubLevel subLevel, BoatSeatEntity seat) {
@@ -259,7 +292,7 @@ public final class SublevelBoats {
             return true;
         }
         ServerSubLevel subLevel = (ServerSubLevel) Sable.HELPER.getContaining(serverLevel, plotPos);
-        if (subLevel == null || subLevel.isRemoved()) {
+        if (subLevel == null || subLevel.isRemoved() || eyeSubmerged(serverLevel, subLevel)) {
             return false;
         }
         BOATS.putIfAbsent(subLevel.getUniqueId(), subLevel);
@@ -272,15 +305,35 @@ public final class SublevelBoats {
                 }
             }
         }
+
         if (serverPlayer.getVehicle() instanceof BoatSeatEntity mySeat && seats.contains(mySeat)) {
             return true;
         }
         if (others >= 2) {
             return false;
         }
+        double offset = 0.0;
+        if (others == 1) {
+            double cornerZ = Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()).z;
+            offset = -0.6;
+            for (BoatSeatEntity seat : seats) {
+                if (!seat.getPassengers().isEmpty()) {
+                    double z = seat.getZ() - cornerZ;
+                    if (z > -0.5) {
+                        if (z < 0.1) {
+                            Vec3 pos = plotPoint(subLevel.getPlot(), 0.0, 0.19, 0.2);
+                            seat.setPos(pos.x, pos.y, pos.z);
+                        }
+                        offset = -0.6;
+                    } else {
+                        offset = 0.2;
+                    }
+                }
+            }
+        }
         for (BoatSeatEntity seat : seats) {
             if (seat.getPassengers().isEmpty()) {
-                Vec3 pos = plotPoint(subLevel.getPlot(), 0.0, 0.19, 0.0);
+                Vec3 pos = plotPoint(subLevel.getPlot(), 0.0, 0.19, offset);
                 seat.setPos(pos.x, pos.y, pos.z);
                 serverPlayer.startRiding(seat, true);
                 return true;
@@ -289,9 +342,65 @@ public final class SublevelBoats {
         if (seats.size() >= 2) {
             return false;
         }
-        BoatSeatEntity seat = seatAt(serverLevel, subLevel, new Vec3(0.0, 0.19, 0.0));
+        BoatSeatEntity seat = seatAt(serverLevel, subLevel, new Vec3(0.0, 0.19, offset));
         serverPlayer.startRiding(seat, true);
         return true;
+    }
+
+    public static void tryBoardMob(ServerLevel level, BlockPos plotPos, LivingEntity mob) {
+        if (mob.getVehicle() != null || mob instanceof WaterAnimal || mob.getBbWidth() >= 1.375F) {
+            return;
+        }
+        ServerSubLevel subLevel = (ServerSubLevel) Sable.HELPER.getContaining(level, plotPos);
+        if (subLevel == null || subLevel.isRemoved() || eyeSubmerged(level, subLevel)) {
+            return;
+        }
+        if (driverSeat(level, subLevel) != null) {
+            return;
+        }
+        BOATS.putIfAbsent(subLevel.getUniqueId(), subLevel);
+        List<BoatSeatEntity> seats = seats(level, subLevel);
+        int others = 0;
+        for (BoatSeatEntity seat : seats) {
+            others += seat.getPassengers().size();
+        }
+        if (others >= 2) {
+            return;
+        }
+        double offset = 0.0;
+        if (others == 1) {
+            double cornerZ = Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()).z;
+            offset = -0.6;
+            for (BoatSeatEntity seat : seats) {
+                if (!seat.getPassengers().isEmpty()) {
+                    double z = seat.getZ() - cornerZ;
+                    if (z > -0.5) {
+                        if (z < 0.1) {
+                            Vec3 pos = plotPoint(subLevel.getPlot(), 0.0, 0.19, 0.2);
+                            seat.setPos(pos.x, pos.y, pos.z);
+                        }
+                        offset = -0.6;
+                    } else {
+                        offset = 0.2;
+                    }
+                }
+            }
+            if (mob instanceof Animal) {
+                offset += 0.2;
+            }
+        }
+        for (BoatSeatEntity seat : seats) {
+            if (seat.getPassengers().isEmpty()) {
+                Vec3 pos = plotPoint(subLevel.getPlot(), 0.0, 0.19, offset);
+                seat.setPos(pos.x, pos.y, pos.z);
+                mob.startRiding(seat, true);
+                return;
+            }
+        }
+        if (seats.size() < 2) {
+            BoatSeatEntity seat = seatAt(level, subLevel, new Vec3(0.0, 0.19, offset));
+            mob.startRiding(seat, true);
+        }
     }
 
     public static boolean insideBoat(Entity entity) {
@@ -368,11 +477,140 @@ public final class SublevelBoats {
             seat.discard();
         }
         BOATS.remove(subLevel.getUniqueId());
+        RIDER_SYNC_TICKS.remove(subLevel.getUniqueId());
         ANCHORS.remove(subLevel.getUniqueId());
         DAMAGE.remove(subLevel.getUniqueId());
         SUBMERGED_FRAC.remove(subLevel.getUniqueId());
         PADDLE_PHASE.remove(subLevel.getUniqueId());
         SubLevelContainer.getContainer(serverLevel).removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
+    }
+
+    private static void normalizeSeats(ServerSubLevel subLevel, List<BoatSeatEntity> seatList, double cornerZ) {
+        int total = 0;
+        int players = 0;
+        BoatSeatEntity solo = null;
+        BoatSeatEntity playerSeat = null;
+        BoatSeatEntity otherSeat = null;
+        for (BoatSeatEntity seat : seatList) {
+            if (seat.getPassengers().isEmpty()) {
+                continue;
+            }
+            total += seat.getPassengers().size();
+            solo = seat;
+            for (Entity passenger : seat.getPassengers()) {
+                if (passenger instanceof Player) {
+                    players++;
+                    playerSeat = seat;
+                } else if (otherSeat == null) {
+                    otherSeat = seat;
+                }
+            }
+        }
+        if (total == 1 && solo != null) {
+            if (Math.abs(solo.getZ() - cornerZ) > 0.05) {
+                Vec3 pos = plotPoint(subLevel.getPlot(), 0.0, 0.19, 0.0);
+                solo.setPos(pos.x, pos.y, pos.z);
+            }
+        } else if (total == 2 && players == 1 && playerSeat != null && otherSeat != null && playerSeat != otherSeat) {
+            if (playerSeat.getZ() - cornerZ < otherSeat.getZ() - cornerZ) {
+                Vec3 front = plotPoint(subLevel.getPlot(), 0.0, 0.19, 0.2);
+                Vec3 back = plotPoint(subLevel.getPlot(), 0.0, 0.19, -0.6);
+                playerSeat.setPos(front.x, front.y, front.z);
+                otherSeat.setPos(back.x, back.y, back.z);
+            }
+        }
+    }
+
+    private static boolean eyeSubmerged(ServerLevel level, ServerSubLevel subLevel) {
+        Vec3 eye = subLevel.logicalPose().transformPosition(plotPoint(subLevel.getPlot(), 0.5, 0.5625, 0.0));
+        return level.getFluidState(BlockPos.containing(eye.x, eye.y, eye.z)).is(FluidTags.WATER);
+    }
+
+    private static void syncBoatRiders(ServerLevel level, ServerSubLevel subLevel, boolean forceRestore) {
+        if (!(level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof BoatHullBlockEntity be)) {
+            return;
+        }
+        long lastSync = RIDER_SYNC_TICKS.getOrDefault(subLevel.getUniqueId(), Long.MIN_VALUE);
+        boolean window = forceRestore || lastSync != level.getGameTime() - 1;
+        RIDER_SYNC_TICKS.put(subLevel.getUniqueId(), level.getGameTime());
+        List<BoatSeatEntity> seatList = seats(level, subLevel);
+        double cornerZ = Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()).z;
+        normalizeSeats(subLevel, seatList, cornerZ);
+        Map<UUID, Double> live = new LinkedHashMap<>();
+        Map<UUID, Boolean> liveFlags = new HashMap<>();
+        for (BoatSeatEntity seat : seatList) {
+            double z = seat.getZ() - cornerZ;
+            for (Entity passenger : seat.getPassengers()) {
+                live.put(passenger.getUUID(), z);
+                liveFlags.put(passenger.getUUID(), passenger instanceof Player);
+            }
+        }
+        if (window) {
+            for (UUID stored : new ArrayList<>(be.riderSlots.keySet())) {
+                if (live.containsKey(stored)) {
+                    continue;
+                }
+                Entity entity = level.getEntity(stored);
+                if (entity == null || entity.isRemoved() || entity.getVehicle() != null) {
+                    continue;
+                }
+                double slotZ = be.riderSlots.get(stored);
+                Vec3 seatPos = plotPoint(subLevel.getPlot(), 0.0, 0.19, slotZ);
+                if (entity.position().distanceToSqr(seatPos) >= 16.0) {
+                    continue;
+                }
+                BoatSeatEntity chosen = null;
+                boolean occupied = false;
+                for (BoatSeatEntity seat : seatList) {
+                    if (Math.abs(seat.getZ() - cornerZ - slotZ) < 0.3) {
+                        if (!seat.getPassengers().isEmpty()) {
+                            occupied = true;
+                        } else {
+                            chosen = seat;
+                        }
+                    }
+                }
+                if (occupied) {
+                    continue;
+                }
+                if (chosen == null) {
+                    for (BoatSeatEntity seat : seatList) {
+                        if (seat.getPassengers().isEmpty()) {
+                            chosen = seat;
+                            break;
+                        }
+                    }
+                }
+                if (chosen == null && seatList.size() < 2) {
+                    chosen = seatAt(level, subLevel, new Vec3(0.0, 0.19, slotZ));
+                    seatList.add(chosen);
+                }
+                if (chosen == null) {
+                    continue;
+                }
+                chosen.setPos(seatPos.x, seatPos.y, seatPos.z);
+                entity.startRiding(chosen, true);
+                live.put(stored, slotZ);
+                liveFlags.put(stored, entity instanceof Player);
+            }
+        }
+        Map<UUID, Double> keep = new LinkedHashMap<>(live);
+        for (var stored : be.riderSlots.entrySet()) {
+            if (!live.containsKey(stored.getKey()) && be.riderPlayers.contains(stored.getKey()) && level.getServer().getPlayerList().getPlayer(stored.getKey()) == null) {
+                keep.put(stored.getKey(), stored.getValue());
+            }
+        }
+        if (!keep.equals(be.riderSlots)) {
+            be.riderSlots.clear();
+            be.riderSlots.putAll(keep);
+            be.riderPlayers.clear();
+            for (UUID rider : keep.keySet()) {
+                if (liveFlags.getOrDefault(rider, true)) {
+                    be.riderPlayers.add(rider);
+                }
+            }
+            be.setChanged();
+        }
     }
 
     public static void onServerTick(ServerTickEvent.Post event) {
@@ -393,12 +631,18 @@ public final class SublevelBoats {
                     BOATS.putIfAbsent(sub.getUniqueId(), sub);
                 }
             }
+            for (ServerSubLevel tracked : new ArrayList<>(BOATS.values())) {
+                if (tracked.getLevel() == level && !tracked.isRemoved()) {
+                    syncBoatRiders(level, tracked, false);
+                }
+            }
         }
     }
 
     public static void onServerStopping(ServerStoppingEvent event) {
         PENDING_BOATS.clear();
         BOATS.clear();
+        RIDER_SYNC_TICKS.clear();
         ANCHORS.clear();
         DAMAGE.clear();
         SUBMERGED_FRAC.clear();
@@ -498,7 +742,6 @@ public final class SublevelBoats {
 
         double[] split = supportSplit(level, pose, plot);
         double support = split[0] + split[1];
-        var linNow = dampHandle.getLinearVelocity(new Vector3d());
         if (level.getBlockEntity(plot.getCenterBlock()) instanceof BoatHullBlockEntity be) {
             be.setSupported(support > 0.0);
         }
@@ -506,6 +749,7 @@ public final class SublevelBoats {
         double roll = (in.right() ? 1.0 : 0.0) - (in.left() ? 1.0 : 0.0);
         double pitch = (in.down() ? 1.0 : 0.0) - (in.up() ? 1.0 : 0.0);
         if (roll != 0.0 || pitch != 0.0) {
+            var linNow = dampHandle.getLinearVelocity(new Vector3d());
             double tilt = TILT_TORQUE * (1.0 + Math.max(0.0, linNow.y)) * (support <= 0.0 ? 1.0 / 1.1 : 1.0);
             Vector3d torque = new Vector3d(fwd).mul(roll * tilt * dt).add(new Vector3d(right).mul(pitch * tilt * dt));
             var localTorque = pose.transformNormalInverse(torque, new Vector3d());
@@ -515,7 +759,8 @@ public final class SublevelBoats {
         if (support <= 0.0) {
             double yaw = (in.left() ? 1.0 : 0.0) - (in.right() ? 1.0 : 0.0);
             if (yaw != 0.0) {
-                double factor = 1.0 + Math.max(0.0, linNow.y);
+                var linNow = dampHandle.getLinearVelocity(new Vector3d());
+                double factor = 1.0 + Math.min(Math.max(0.0, linNow.y), 2.0);
                 Vector3d torque = new Vector3d(up).mul(yaw * MID_AIR_YAW_TORQUE * factor * dt);
                 var localTorque = pose.transformNormalInverse(torque, new Vector3d());
                 dampHandle.applyLinearAndAngularImpulse(new Vector3d(), localTorque, true);
@@ -527,6 +772,7 @@ public final class SublevelBoats {
         double grip = Math.max(0.0, up.y) * driveFactor;
         RigidBodyHandle handle = system.getPhysicsHandle(subLevel);
         if (split[1] > 0.0) {
+            var linNow = handle.getLinearVelocity(new Vector3d());
             Vector3d dragImpulse = new Vector3d(-linNow.x, 0.0, -linNow.z).mul(split[1] * GROUND_DRAG * dt * subLevel.getMassTracker().getMass());
             var localDrag = pose.transformNormalInverse(dragImpulse, new Vector3d());
             handle.applyLinearAndAngularImpulse(localDrag, new Vector3d(), true);
@@ -536,6 +782,7 @@ public final class SublevelBoats {
             double frac = SUBMERGED_FRAC.getOrDefault(subLevel.getUniqueId(), 0.68);
             double unweighted = Mth.clamp(1.0 - frac / 0.68, 0.0, 1.0);
             if (unweighted > 0.0) {
+                var linNow = handle.getLinearVelocity(new Vector3d());
                 double vh = Math.hypot(linNow.x, linNow.z);
                 if (vh > 0.01) {
                     Vector3d dragImpulse = new Vector3d(-linNow.x, 0.0, -linNow.z)
@@ -661,7 +908,6 @@ public final class SublevelBoats {
             return;
         }
         var handle = system.getPhysicsHandle(subLevel);
-        var linNow = handle.getLinearVelocity(new Vector3d());
         double g = Math.max(1.0, -DimensionPhysicsData.getGravity(level).y);
         double frac = SUBMERGED_FRAC.getOrDefault(subLevel.getUniqueId(), 0.0);
         double scale = Math.max(0.4, Math.min(1.0, power / 100.0));
