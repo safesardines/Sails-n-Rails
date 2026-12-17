@@ -5,8 +5,8 @@ import com.safesardines.sailsnrails.client.BoatSeatRenderer;
 import com.safesardines.sailsnrails.client.CartSounds;
 import com.safesardines.sailsnrails.client.MinecartHullRenderer;
 import com.safesardines.sailsnrails.client.MinecartSeatRenderer;
-import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent;
 import com.safesardines.sailsnrails.mixin.BoatItemAccessor;
+import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent;
 import java.util.EnumMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
@@ -16,8 +16,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.vehicle.Boat;
-import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.BoatItem;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -76,6 +76,7 @@ public class SailsnRails {
 
     public static Block boatHullFor(Boat.Type type) {
         return switch (type) {
+            case OAK -> BOAT_HULL.get();
             case SPRUCE -> BOAT_HULL_SPRUCE.get();
             case BIRCH -> BOAT_HULL_BIRCH.get();
             case JUNGLE -> BOAT_HULL_JUNGLE.get();
@@ -90,6 +91,8 @@ public class SailsnRails {
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BoatHullBlockEntity>> BOAT_HULL_BE = BLOCK_ENTITY_TYPES.register("boat_hull",
             () -> BlockEntityType.Builder.of(BoatHullBlockEntity::new, BOAT_HULL.get(), BOAT_HULL_SPRUCE.get(), BOAT_HULL_BIRCH.get(), BOAT_HULL_JUNGLE.get(), BOAT_HULL_ACACIA.get(), BOAT_HULL_DARK_OAK.get(), BOAT_HULL_MANGROVE.get(), BOAT_HULL_CHERRY.get(), BOAT_HULL_BAMBOO.get()).build(null));
+    public static final DeferredHolder<EntityType<?>, EntityType<BoatSeatEntity>> BOAT_SEAT = ENTITY_TYPES.register("boat_seat",
+            () -> EntityType.Builder.<BoatSeatEntity>of(BoatSeatEntity::new, MobCategory.MISC).sized(0.4F, 0.4F).clientTrackingRange(10).build("sailsnrails:boat_seat"));
     private static EnumMap<Boat.Type, Item> boatItems;
 
     public static synchronized Item itemFor(Boat.Type type) {
@@ -114,9 +117,6 @@ public class SailsnRails {
         }
         return items.getOrDefault(type, Items.OAK_BOAT);
     }
-
-    public static final DeferredHolder<EntityType<?>, EntityType<BoatSeatEntity>> BOAT_SEAT = ENTITY_TYPES.register("boat_seat",
-            () -> EntityType.Builder.<BoatSeatEntity>of(BoatSeatEntity::new, MobCategory.MISC).sized(0.4F, 0.4F).clientTrackingRange(10).build("sailsnrails:boat_seat"));
 
     public static final DeferredBlock<MinecartHullBlock> MINECART_HULL = BLOCKS.register("minecart_hull",
             () -> new MinecartHullBlock(BlockBehaviour.Properties.of().mapColor(MapColor.METAL).sound(SoundType.METAL).strength(-1.0F, 3600000.0F).noOcclusion()));
@@ -154,9 +154,9 @@ public class SailsnRails {
         NeoForge.EVENT_BUS.addListener(ForgeSablePrePhysicsTickEvent.class, SublevelBoats::prePhysicsTick);
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, SublevelBoats::onServerTick);
         NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, SublevelBoats::onServerStopping);
-        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, SublevelBoats::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(ForgeSablePrePhysicsTickEvent.class, SublevelCarts::prePhysicsTick);
         NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, SublevelCarts::onEntityJoin);
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, SublevelBoats::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, SublevelCarts::onServerTick);
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Pre.class, SublevelCarts::onServerTickPre);
         NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, SublevelCarts::onServerStopping);

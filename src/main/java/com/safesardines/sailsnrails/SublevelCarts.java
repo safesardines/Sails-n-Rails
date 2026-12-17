@@ -153,10 +153,11 @@ public final class SublevelCarts {
         int i = Mth.floor(x);
         int j0 = Mth.floor(y);
         int k = Mth.floor(z);
-        int vanillaJ = level.getBlockState(new BlockPos(i, j0 - 1, k)).is(BlockTags.RAILS) ? j0 - 1 : j0;
+        var probe = new BlockPos.MutableBlockPos();
+        int vanillaJ = level.getBlockState(probe.set(i, j0 - 1, k)).is(BlockTags.RAILS) ? j0 - 1 : j0;
         for (int n = 0; n < 3; n++) {
             int j = n == 0 ? vanillaJ : (n == 1 ? j0 + 1 : j0 - 1);
-            BlockState state = level.getBlockState(new BlockPos(i, j, k));
+            BlockState state = level.getBlockState(probe.set(i, j, k));
             if (BaseRailBlock.isRail(state)) {
                 BlockPos pos = new BlockPos(i, j, k);
                 RailShape shape = ((BaseRailBlock) state.getBlock()).getRailDirection(state, level, pos, null);
@@ -171,10 +172,11 @@ public final class SublevelCarts {
         int i = Mth.floor(x);
         int j = Mth.floor(y);
         int k = Mth.floor(z);
-        if (level.getBlockState(new BlockPos(i, j - 1, k)).is(BlockTags.RAILS)) {
+        var probe = new BlockPos.MutableBlockPos();
+        if (level.getBlockState(probe.set(i, j - 1, k)).is(BlockTags.RAILS)) {
             j--;
         }
-        BlockState state = level.getBlockState(new BlockPos(i, j, k));
+        BlockState state = level.getBlockState(probe.set(i, j, k));
         if (!BaseRailBlock.isRail(state)) {
             return null;
         }
@@ -534,7 +536,7 @@ public final class SublevelCarts {
             }
             Vec3 origin = subLevel.logicalPose().transformPosition(plotPoint(subLevel.getPlot(), 0.5, 0.0, 0.0));
             if (box.contains(origin.x, origin.y, origin.z)) {
-                var cart = EntityType.MINECART.create(level);
+                var cart = passCart(level, subLevel);
                 if (cart != null) {
                     cart.moveTo(origin.x, origin.y, origin.z);
                 }
@@ -976,7 +978,7 @@ public final class SublevelCarts {
             axisZ *= frame.axisSign;
             Vector3d prevDesiredCopy = new Vector3d(frame.desiredPos);
             Quaterniond prevQuatCopy = new Quaterniond(frame.quat);
-            {
+            if (!frame.quatInit || Math.hypot(delta.x, delta.z) >= 1.0E-4) {
                 Vector3d axisSigned = new Vector3d(axisX, 0.0, axisZ);
                 Vec3 frontSample = sampleAlongTrack(level, info.projected(), CONTACT_OFFSET, axisSigned);
                 Vec3 backSample = sampleAlongTrack(level, info.projected(), -CONTACT_OFFSET, axisSigned);
