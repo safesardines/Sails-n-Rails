@@ -92,6 +92,7 @@ public final class SublevelCarts {
         boolean onRail;
         boolean occupied;
         Player driver;
+        AbstractMinecart passDummy;
         final Quaterniond quat = new Quaterniond();
         boolean quatInit;
         final Vector3d desiredPos = new Vector3d();
@@ -355,7 +356,7 @@ public final class SublevelCarts {
                     Vec3 sample = pose.transformPosition(plotPoint(subLevel.getPlot(), lx, 0.0, lz));
                     BlockPos below = BlockPos.containing(sample.x, sample.y - 0.3, sample.z);
                     var fluid = level.getFluidState(below);
-                    if (fluid.is(FluidTags.WATER)) {
+                    if (fluid.is(FluidTags.WATER) || fluid.is(FluidTags.LAVA)) {
                         supported = true;
                         frac = Math.max(frac, Mth.clamp(fluid.getHeight(level, below), 0.0, 1.0));
                     } else {
@@ -517,6 +518,14 @@ public final class SublevelCarts {
         }
     }
 
+    private static AbstractMinecart passCart(ServerLevel level, ServerSubLevel subLevel) {
+        FrameState frame = FRAMES.computeIfAbsent(subLevel.getUniqueId(), id -> new FrameState());
+        if (frame.passDummy == null || frame.passDummy.level() != level || frame.passDummy.isRemoved()) {
+            frame.passDummy = EntityType.MINECART.create(level);
+        }
+        return frame.passDummy;
+    }
+
     public static AbstractMinecart detectorDummy(ServerLevel level, BlockPos pos) {
         AABB box = new AABB(pos.getX() + 0.2, pos.getY(), pos.getZ() + 0.2, pos.getX() + 0.8, pos.getY() + 0.8, pos.getZ() + 0.8);
         for (ServerSubLevel subLevel : CARTS.values()) {
@@ -648,7 +657,7 @@ public final class SublevelCarts {
                 Vec3 sample = pose.transformPosition(plotPoint(plot, lx, 0.0, lz));
                 BlockPos below = BlockPos.containing(sample.x, sample.y - 0.3, sample.z);
                 var belowFluid = level.getFluidState(below);
-                if (belowFluid.is(FluidTags.WATER)) {
+                if (belowFluid.is(FluidTags.WATER) || belowFluid.is(FluidTags.LAVA)) {
                     return true;
                 }
                 var shape = level.getBlockState(below).getCollisionShape(level, below);
@@ -786,7 +795,7 @@ public final class SublevelCarts {
         frame.onRail = true;
 
         var simFluid = level.getFluidState(BlockPos.containing(frame.simPos.x, frame.simPos.y + 0.3, frame.simPos.z));
-        boolean inFluid = simFluid.is(FluidTags.WATER);
+        boolean inFluid = simFluid.is(FluidTags.WATER) || simFluid.is(FluidTags.LAVA);
         double mass = subLevel.getMassTracker().getMass();
         double massFactor = 1.0 / (1.0 + Math.max(0.0, mass - 0.325));
         Vector3d delta = frame.simDelta;
@@ -876,6 +885,29 @@ public final class SublevelCarts {
             double hd3 = Math.hypot(delta.x, delta.z);
             delta.x = hd3 * bx;
             delta.z = hd3 * bz;
+        }
+
+        if (info.state().getBlock() instanceof BaseRailBlock railBlock) {
+            passCart(level, subLevel);
+            if (frame.passDummy != null) {
+                double fwdX;
+                double fwdZ;
+                if (frame.quatInit) {
+                    fwdX = 2.0 * (frame.quat.x() * frame.quat.z() + frame.quat.w() * frame.quat.y());
+                    fwdZ = 1.0 - 2.0 * (frame.quat.x() * frame.quat.x() + frame.quat.y() * frame.quat.y());
+                } else {
+                    fwdX = delta.x;
+                    fwdZ = delta.z;
+                }
+                frame.passDummy.setPos(frame.simPos.x, frame.simPos.y, frame.simPos.z);
+                frame.passDummy.setYRot((float) Math.toDegrees(Math.atan2(-fwdX, fwdZ)));
+                frame.passDummy.setDeltaMovement(delta.x, 0.0, delta.z);
+                railBlock.onMinecartPass(info.state(), level, info.railPos(), frame.passDummy);
+                if (Double.isFinite(frame.passDummy.getDeltaMovement().x) && Double.isFinite(frame.passDummy.getDeltaMovement().z)) {
+                    delta.x = frame.passDummy.getDeltaMovement().x;
+                    delta.z = frame.passDummy.getDeltaMovement().z;
+                }
+            }
         }
 
         if (powered) {
@@ -1095,10 +1127,19 @@ public final class SublevelCarts {
         if (!frame.onRail || !frame.simInit) {
             frame.onRail = false;
             frame.simInit = false;
-            boolean water = level.getFluidState(BlockPos.containing(bottom.x, bottom.y + 0.3, bottom.z)).is(FluidTags.WATER);
-            double cartGravity = water ? CART_GRAVITY_WATER_MS2 : CART_GRAVITY_MS2;
+            var fluidPos = BlockPos.containing(bottom.x, bottom.y + 0.3, bottom.z);
+            var fluid = level.getFluidState(fluidPos);
+            boolean water = fluid.is(FluidTags.WATER);
+            boolean lava = fluid.is(FluidTags.LAVA);
+            double cartGravity = (water || lava) ? CART_GRAVITY_WATER_MS2 : CART_GRAVITY_MS2;
             Vector3d impulse = new Vector3d(0, -(cartGravity - g) * mass * sdt, 0);
-            double cap = water ? MAX_SPEED_WATER_MS : MAX_SPEED_MS;
+            if (lava) {
+                double submerged = fluidPos.getY() + fluid.getHeight(level, fluidPos) - bottom.y;
+                if (submerged > 0.0) {
+                    impulse.y += Mth.clamp(submerged * 24.0 - linVel.y * 6.0, 0.0, 20.0) * mass * sdt;
+                }
+            }
+            double cap = (water || lava) ? MAX_SPEED_WATER_MS : MAX_SPEED_MS;
             double clampedX = Mth.clamp(linVel.x, -cap, cap);
             double clampedZ = Mth.clamp(linVel.z, -cap, cap);
             impulse.x += (clampedX - linVel.x) * mass;
