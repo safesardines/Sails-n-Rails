@@ -750,7 +750,7 @@ public final class SublevelBoats {
         double pitch = (in.down() ? 1.0 : 0.0) - (in.up() ? 1.0 : 0.0);
         if (roll != 0.0 || pitch != 0.0) {
             var linNow = dampHandle.getLinearVelocity(new Vector3d());
-            double tilt = TILT_TORQUE * (1.0 + Math.max(0.0, linNow.y)) * (support <= 0.0 ? 1.0 / 1.1 : 1.0);
+            double tilt = TILT_TORQUE * (1.0 + Math.min(Math.max(0.0, linNow.y), 2.0)) * (support <= 0.0 ? 1.0 / 1.1 : 1.0);
             Vector3d torque = new Vector3d(fwd).mul(roll * tilt * dt).add(new Vector3d(right).mul(pitch * tilt * dt));
             var localTorque = pose.transformNormalInverse(torque, new Vector3d());
             dampHandle.applyLinearAndAngularImpulse(new Vector3d(), localTorque, true);
@@ -765,6 +765,11 @@ public final class SublevelBoats {
                 var localTorque = pose.transformNormalInverse(torque, new Vector3d());
                 dampHandle.applyLinearAndAngularImpulse(new Vector3d(), localTorque, true);
             }
+            var linNow = dampHandle.getLinearVelocity(new Vector3d());
+            double dampF = 1.0 - Math.pow(0.95, dt * 20.0);
+            Vector3d dragImpulse = new Vector3d(-linNow.x * dampF, 0.0, -linNow.z * dampF).mul(subLevel.getMassTracker().getMass());
+            var localDrag = pose.transformNormalInverse(dragImpulse, new Vector3d());
+            dampHandle.applyLinearAndAngularImpulse(localDrag, new Vector3d(), true);
             return;
         }
 
@@ -908,12 +913,12 @@ public final class SublevelBoats {
             return;
         }
         var handle = system.getPhysicsHandle(subLevel);
+        var linNow = handle.getLinearVelocity(new Vector3d());
         double g = Math.max(1.0, -DimensionPhysicsData.getGravity(level).y);
         double frac = SUBMERGED_FRAC.getOrDefault(subLevel.getUniqueId(), 0.0);
         double scale = Math.max(0.4, Math.min(1.0, power / 100.0));
         double vel = Math.sqrt(2.0 * g * 0.7) * scale * (1.0 + 2.6 * frac);
-        var angNow = handle.getAngularVelocity(new Vector3d());
-        handle.addLinearAndAngularVelocity(new Vector3d(0.0, vel, 0.0), angNow.negate());
+        handle.addLinearAndAngularVelocity(new Vector3d(0.0, Math.max(0.0, vel - linNow.y), 0.0), new Vector3d());
     }
 
     private static void applyStroke(RigidBodyHandle handle, Pose3dc pose, LevelPlot plot,
