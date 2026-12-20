@@ -140,6 +140,7 @@ public final class SublevelCarts {
         } else {
             d9 = ((x - d0) * d6 + (z - d2) * d8) * 2.0;
         }
+        d9 = Mth.clamp(d9, 0.0, 1.0);
         double py = d1 + d7 * d9;
         if (d7 < 0.0) {
             py++;
@@ -859,7 +860,7 @@ public final class SublevelCarts {
         frame.simPos.x += Math.max(-capBpt, Math.min(capBpt, factor * delta.x));
         frame.simPos.z += Math.max(-capBpt, Math.min(capBpt, factor * delta.z));
 
-        double slowFactor = occupied ? 0.997 : 0.96;
+        double slowFactor = 0.997;
         if (inFluid) {
             slowFactor *= 0.95;
         }

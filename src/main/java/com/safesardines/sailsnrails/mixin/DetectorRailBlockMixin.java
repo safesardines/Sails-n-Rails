@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(DetectorRailBlock.class)
 public abstract class DetectorRailBlockMixin {
 
-    @Inject(method = "getInteractingMinecartOfType", at = @At("RETURN"))
+    @Inject(method = "getInteractingMinecartOfType", at = @At("RETURN"), cancellable = true)
     private <T extends AbstractMinecart> void sailsnrails$includeConverted(Level level, BlockPos pos, Class<T> cartType, Predicate<Entity> filter, CallbackInfoReturnable<List<T>> cir) {
         if (!cir.getReturnValue().isEmpty() || cartType != AbstractMinecart.class || !(level instanceof ServerLevel serverLevel)) {
             return;
