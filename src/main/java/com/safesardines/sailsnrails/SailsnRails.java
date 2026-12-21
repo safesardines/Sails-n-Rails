@@ -190,7 +190,7 @@ public class SailsnRails {
             NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> {
                 var player = Minecraft.getInstance().player;
                 if (player != null && (player.getVehicle() instanceof BoatSeatEntity || player.getVehicle() instanceof MinecartSeatEntity)) {
-                    BoatInput.send(new BoatInputPayload(player.input.up, player.input.down, player.input.left, player.input.right, player.getYRot()));
+                    BoatInput.send(new BoatInputPayload(player.input.up, player.input.down, player.input.left, player.input.right));
                 }
             });
         }

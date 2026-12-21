@@ -59,10 +59,9 @@ public final class SublevelCarts {
     static final double CONTACT_OFFSET = 0.4;
     static final double SLOPE_ACCEL_MS2 = 0.0078125 * 400.0;
     static final double POWERED_BOOST_MS2 = 0.06 * 400.0;
-    static final double MAX_SPEED_MS = 7.0;
     static final double MAX_SPEED_WATER_MS = 4.0;
     static final double DERAIL_FLIP_RATE = 4.0;
-    static final double CART_GRAVITY_MS2 = 0.04 * 400.0;
+    static final double CART_GRAVITY_MS2 = 0.05 * 400.0;
     static final double CART_GRAVITY_WATER_MS2 = 0.005 * 400.0;
     static final String KEEP_VANILLA = "aesthetica_keep_vanilla";
 
@@ -85,6 +84,8 @@ public final class SublevelCarts {
 
     private static final class FrameState {
         double axisSign = 1.0;
+        double travelX;
+        double travelZ;
         final Vector3d simPos = new Vector3d();
         final Vector3d simPrevPos = new Vector3d();
         final Vector3d simDelta = new Vector3d();
@@ -765,8 +766,6 @@ public final class SublevelCarts {
             }
             frame.simInit = true;
         }
-        frame.simPrevPos.set(originWorld.x, originWorld.y, originWorld.z);
-        frame.simPos.set(originWorld.x, originWorld.y, originWorld.z);
         boolean occupied = false;
         Player pushPlayer = null;
         List<MinecartSeatEntity> seatList = seats(level, subLevel);
@@ -781,13 +780,39 @@ public final class SublevelCarts {
         frame.occupied = occupied;
         frame.driver = pushPlayer;
         syncRiders(level, subLevel, be, seatList, frame, false);
-        TrackInfo info = frame.jumpLandWide
+        boolean isWideLand = frame.jumpLandWide;
+        frame.jumpLandWide = false;
+        TrackInfo info = isWideLand
                 ? trackAt(level, originWorld.x, originWorld.y, originWorld.z)
                 : vanillaTrackAt(level, originWorld.x, originWorld.y, originWorld.z);
-        frame.jumpLandWide = false;
+        boolean hasFallback = false;
+        if (info == null && frame.onRail && !isWideLand) {
+            TrackInfo retry = vanillaTrackAt(level, frame.simPos.x, frame.simPos.y, frame.simPos.z);
+            if (retry != null) {
+                double ex = retry.exit2().getX() - retry.exit1().getX();
+                double ez = retry.exit2().getZ() - retry.exit1().getZ();
+                double len2 = ex * ex + ez * ez;
+                if (len2 > 0.0) {
+                    double p1x = retry.railPos().getX() + 0.5 + retry.exit1().getX() * 0.5;
+                    double p1z = retry.railPos().getZ() + 0.5 + retry.exit1().getZ() * 0.5;
+                    double t = ((originWorld.x - p1x) * ex + (originWorld.z - p1z) * ez) * 2.0 / len2;
+                    if (t > 0.0 && t < 1.0) {
+                        info = retry;
+                        hasFallback = true;
+                    }
+                }
+            }
+        }
         if (info == null) {
             frame.onRail = false;
             return;
+        }
+        boolean isContinuingRail = frame.onRail && !isWideLand;
+        if (hasFallback) {
+            frame.simPrevPos.set(frame.simPos);
+        } else {
+            frame.simPrevPos.set(originWorld.x, originWorld.y, originWorld.z);
+            frame.simPos.set(originWorld.x, originWorld.y, originWorld.z);
         }
         if (!frame.onRail && handle != null) {
             Vector3d v = handle.getLinearVelocity(new Vector3d());
@@ -818,10 +843,28 @@ public final class SublevelCarts {
         if (len < 1.0E-6) {
             return;
         }
-        if (delta.x * dx + delta.z * dz < 0.0) {
+        double refX = isContinuingRail ? frame.travelX : delta.x;
+        double refZ = isContinuingRail ? frame.travelZ : delta.z;
+        double refLen = Math.hypot(refX, refZ);
+        double refDot = refX * dx + refZ * dz;
+        if (refLen > 1.0E-6 && Math.abs(refDot) < 1.0E-4 * refLen * len) {
+            var proj = info.projected();
+            double x1 = info.railPos().getX() + 0.5 + info.exit1().getX() * 0.5;
+            double z1 = info.railPos().getZ() + 0.5 + info.exit1().getZ() * 0.5;
+            double x2 = info.railPos().getX() + 0.5 + info.exit2().getX() * 0.5;
+            double z2 = info.railPos().getZ() + 0.5 + info.exit2().getZ() * 0.5;
+            double d1 = (proj.x - x1) * (proj.x - x1) + (proj.z - z1) * (proj.z - z1);
+            double d2 = (proj.x - x2) * (proj.x - x2) + (proj.z - z2) * (proj.z - z2);
+            if (d2 < d1) {
+                dx = -dx;
+                dz = -dz;
+            }
+        } else if (refDot < 0.0) {
             dx = -dx;
             dz = -dz;
         }
+        frame.travelX = dx / len;
+        frame.travelZ = dz / len;
         double horiz = Math.hypot(delta.x, delta.z);
         double capped = Math.min(2.0, horiz);
         delta.x = capped * dx / len;
@@ -836,9 +879,19 @@ public final class SublevelCarts {
             double pdSq = pd.x * pd.x + pd.z * pd.z;
             double dSq = delta.x * delta.x + delta.z * delta.z;
             if (pdSq > 1.0E-4 && dSq < 0.01) {
-                delta.x += pd.x * 0.1;
-                delta.z += pd.z * 0.1;
-                pushOff = true;
+                var pdWorld = subLevel.logicalPose().orientation().transform(new Vector3d(pd.x, 0.0, pd.z), new Vector3d());
+                double axisX = dx / len;
+                double axisZ = dz / len;
+                double along = pdWorld.x * axisX + pdWorld.z * axisZ;
+                if (Math.abs(along) > 1.0E-4) {
+                    delta.x += axisX * along * 0.1;
+                    delta.z += axisZ * along * 0.1;
+                    if (delta.x * axisX + delta.z * axisZ < 0.0) {
+                        frame.travelX = -axisX;
+                        frame.travelZ = -axisZ;
+                    }
+                    pushOff = true;
+                }
             }
         }
 
@@ -1142,7 +1195,7 @@ public final class SublevelCarts {
                     impulse.y += Mth.clamp(submerged * 24.0 - linVel.y * 6.0, 0.0, 20.0) * mass * sdt;
                 }
             }
-            double cap = (water || lava) ? MAX_SPEED_WATER_MS : MAX_SPEED_MS;
+            double cap = (water || lava) ? MAX_SPEED_WATER_MS : Double.POSITIVE_INFINITY;
             double clampedX = Mth.clamp(linVel.x, -cap, cap);
             double clampedZ = Mth.clamp(linVel.z, -cap, cap);
             impulse.x += (clampedX - linVel.x) * mass;

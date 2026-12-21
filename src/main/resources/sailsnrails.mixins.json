@@ -9,7 +9,8 @@
     "BoatItemMixin",
     "BoatItemAccessor",
     "ArrowBoatDamageMixin",
-    "AbstractArrowAccessor"
+    "AbstractArrowAccessor",
+    "BoatFluidMixin"
   ],
   "client": [
     "BoatSnapshotMixin",

@@ -823,12 +823,10 @@ public final class SublevelBoats {
         if (!in.up() && !in.down() && diff != 0.0) {
             base += CREEP_FORCE;
         }
-        double yawRad = Math.toRadians(in.yaw());
-        Vector3d rowFwd = new Vector3d(-Math.sin(yawRad), 0.0, Math.cos(yawRad));
-        applyStroke(handle, pose, plot, 0.55, rowFwd, base * grip * dt);
-        applyStroke(handle, pose, plot, -0.55, rowFwd, base * grip * dt);
-        applyStroke(handle, pose, plot, 0.55, fwd, diff / 2.0 * grip * dt);
-        applyStroke(handle, pose, plot, -0.55, fwd, -diff / 2.0 * grip * dt);
+        double portForce = base + diff / 2.0;
+        double starboardForce = base - diff / 2.0;
+        applyStroke(handle, pose, plot, 0.55, fwd, portForce * grip * dt);
+        applyStroke(handle, pose, plot, -0.55, fwd, starboardForce * grip * dt);
     }
 
     private static void applyBuoyancy(RigidBodyHandle handle, ServerLevel level, ServerSubLevel subLevel, double dt, boolean useWaves) {
