@@ -92,6 +92,7 @@ public final class SublevelCarts {
         boolean facingBack;
         final Vector3d simPos = new Vector3d();
         final Vector3d simDelta = new Vector3d();
+        final Vector3d lastBottom = new Vector3d();
         boolean simInit;
         boolean onRail;
         boolean occupied;
@@ -788,6 +789,7 @@ public final class SublevelCarts {
                 }
             }
         }
+        double lastFactor = frame.occupied ? 0.75 : 1.0;
         frame.occupied = occupied;
         frame.driver = pushPlayer;
         syncRiders(level, subLevel, be, seatList, frame, false);
@@ -831,12 +833,15 @@ public final class SublevelCarts {
         if (!hasFallback) {
             frame.simPos.set(originWorld.x, originWorld.y, originWorld.z);
         }
-        if (!frame.onRail && handle != null) {
+        if (frame.onRail && handle != null) {
+            frame.simDelta.set((originWorld.x - frame.lastBottom.x) / lastFactor, 0.0, (originWorld.z - frame.lastBottom.z) / lastFactor);
+        } else if (handle != null) {
             Vector3d v = handle.getLinearVelocity(new Vector3d());
             frame.simDelta.set(v.x / 20.0, 0.0, v.z / 20.0);
             frame.desiredInit = false;
             frame.quatInit = false;
         }
+        frame.lastBottom.set(originWorld.x, originWorld.y, originWorld.z);
         frame.onRail = true;
 
         var simFluid = level.getFluidState(BlockPos.containing(frame.simPos.x, frame.simPos.y + 0.3, frame.simPos.z));
@@ -916,13 +921,6 @@ public final class SublevelCarts {
             }
         }
 
-        Vec3 snapped = projectOnRail(info.railPos().getX(), info.railPos().getY(), info.railPos().getZ(), info.exit1(), info.exit2(), frame.simPos.x, frame.simPos.z);
-        frame.simPos.set(snapped.x, snapped.y, snapped.z);
-        double capBpt = (inFluid ? WATER_SPEED_BPT : LAND_SPEED_BPT) * massFactor;
-        double factor = occupied ? 0.75 : 1.0;
-        frame.simPos.x += Math.max(-capBpt, Math.min(capBpt, factor * delta.x));
-        frame.simPos.z += Math.max(-capBpt, Math.min(capBpt, factor * delta.z));
-
         double slowFactor = 0.997;
         if (inFluid) {
             slowFactor *= 0.95;
@@ -931,12 +929,13 @@ public final class SublevelCarts {
         delta.z *= slowFactor;
         delta.y = 0.0;
 
-        Vec3 newGetPos = projectOnRail(info.railPos().getX(), info.railPos().getY(), info.railPos().getZ(), info.exit1(), info.exit2(), frame.simPos.x, frame.simPos.z);
-        TrackInfo movedInfo = vanillaTrackAt(level, frame.simPos.x, newGetPos.y, frame.simPos.z);
-        if (movedInfo != null) {
-            newGetPos = movedInfo.projected();
-        }
-        TrackInfo currentInfo = movedInfo != null ? movedInfo : info;
+        Vec3 snapped = projectOnRail(info.railPos().getX(), info.railPos().getY(), info.railPos().getZ(), info.exit1(), info.exit2(), frame.simPos.x, frame.simPos.z);
+        frame.simPos.set(snapped.x, snapped.y, snapped.z);
+        double capBpt = (inFluid ? WATER_SPEED_BPT : LAND_SPEED_BPT) * massFactor;
+        double factor = occupied ? 0.75 : 1.0;
+        double moveX = Math.max(-capBpt, Math.min(capBpt, factor * delta.x));
+        double moveZ = Math.max(-capBpt, Math.min(capBpt, factor * delta.z));
+        Vec3 newGetPos = projectOnRail(info.railPos().getX(), info.railPos().getY(), info.railPos().getZ(), info.exit1(), info.exit2(), snapped.x + moveX, snapped.z + moveZ);
         double hd2 = Math.hypot(delta.x, delta.z);
         if (hd2 > 0.0) {
             double d17 = (startGetPos.y - newGetPos.y) * 0.05;
@@ -944,6 +943,37 @@ public final class SublevelCarts {
             delta.x *= scale;
             delta.z *= scale;
         }
+
+        if (powered) {
+            double speed = Math.hypot(delta.x, delta.z);
+            if (speed > 0.01) {
+                delta.x += delta.x / speed * 0.06 * massFactor;
+                delta.z += delta.z / speed * 0.06 * massFactor;
+            } else if (info.shape() == RailShape.EAST_WEST) {
+                if (isConductor(level, info.railPos().west())) {
+                    delta.x = 0.02 * massFactor;
+                } else if (isConductor(level, info.railPos().east())) {
+                    delta.x = -0.02 * massFactor;
+                }
+            } else if (info.shape() == RailShape.NORTH_SOUTH) {
+                if (isConductor(level, info.railPos().north())) {
+                    delta.z = 0.02 * massFactor;
+                } else if (isConductor(level, info.railPos().south())) {
+                    delta.z = -0.02 * massFactor;
+                }
+            }
+        }
+
+        moveX = Math.max(-capBpt, Math.min(capBpt, factor * delta.x));
+        moveZ = Math.max(-capBpt, Math.min(capBpt, factor * delta.z));
+        frame.simPos.x = snapped.x + moveX;
+        frame.simPos.z = snapped.z + moveZ;
+        newGetPos = projectOnRail(info.railPos().getX(), info.railPos().getY(), info.railPos().getZ(), info.exit1(), info.exit2(), frame.simPos.x, frame.simPos.z);
+        TrackInfo movedInfo = vanillaTrackAt(level, frame.simPos.x, newGetPos.y, frame.simPos.z);
+        if (movedInfo != null) {
+            newGetPos = movedInfo.projected();
+        }
+        TrackInfo currentInfo = movedInfo != null ? movedInfo : info;
         frame.simPos.y = newGetPos.y + 0.06;
 
         int bx = Mth.floor(frame.simPos.x) - info.railPos().getX();
@@ -973,26 +1003,6 @@ public final class SublevelCarts {
                 if (Double.isFinite(frame.passDummy.getDeltaMovement().x) && Double.isFinite(frame.passDummy.getDeltaMovement().z)) {
                     delta.x = frame.passDummy.getDeltaMovement().x;
                     delta.z = frame.passDummy.getDeltaMovement().z;
-                }
-            }
-        }
-
-        if (powered) {
-            double speed = Math.hypot(delta.x, delta.z);
-            if (speed > 0.01) {
-                delta.x += delta.x / speed * 0.06 * massFactor;
-                delta.z += delta.z / speed * 0.06 * massFactor;
-            } else if (info.shape() == RailShape.EAST_WEST) {
-                if (isConductor(level, info.railPos().west())) {
-                    delta.x = 0.02 * massFactor;
-                } else if (isConductor(level, info.railPos().east())) {
-                    delta.x = -0.02 * massFactor;
-                }
-            } else if (info.shape() == RailShape.NORTH_SOUTH) {
-                if (isConductor(level, info.railPos().north())) {
-                    delta.z = 0.02 * massFactor;
-                } else if (isConductor(level, info.railPos().south())) {
-                    delta.z = -0.02 * massFactor;
                 }
             }
         }

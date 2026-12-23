@@ -16,7 +16,8 @@
     "BoatSnapshotMixin",
     "BoatSnapshotAccessor",
     "BoatOutlineMixin",
-    "LevelRendererDestroyAccessor"
+    "LevelRendererDestroyAccessor",
+    "MinecartCameraMixin"
   ],
   "injectors": {
     "defaultRequire": 1

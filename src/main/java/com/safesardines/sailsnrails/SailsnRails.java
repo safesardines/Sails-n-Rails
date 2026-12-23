@@ -11,6 +11,7 @@ import com.safesardines.sailsnrails.cart.SublevelCarts;
 import com.safesardines.sailsnrails.client.BoatHullRenderer;
 import com.safesardines.sailsnrails.client.BoatSeatRenderer;
 import com.safesardines.sailsnrails.client.CartSounds;
+import com.safesardines.sailsnrails.client.MinecartCamera;
 import com.safesardines.sailsnrails.client.MinecartHullRenderer;
 import com.safesardines.sailsnrails.client.MinecartSeatRenderer;
 import com.safesardines.sailsnrails.mixin.BoatItemAccessor;
@@ -197,6 +198,7 @@ public class SailsnRails {
             EntityRenderers.register(BOAT_SEAT.get(), BoatSeatRenderer::new);
             EntityRenderers.register(MINECART_SEAT.get(), MinecartSeatRenderer::new);
             NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> CartSounds.tick());
+            NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> MinecartCamera.tick());
             NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, clientTick -> {
                 var player = Minecraft.getInstance().player;
                 if (player != null && (player.getVehicle() instanceof BoatSeatEntity || player.getVehicle() instanceof MinecartSeatEntity)) {
