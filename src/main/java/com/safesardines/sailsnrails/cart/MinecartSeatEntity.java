@@ -1,5 +1,6 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.cart;
 
+import com.safesardines.sailsnrails.SailsnRails;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;

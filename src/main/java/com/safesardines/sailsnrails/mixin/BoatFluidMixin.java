@@ -1,6 +1,6 @@
 package com.safesardines.sailsnrails.mixin;
 
-import com.safesardines.sailsnrails.SublevelBoats;
+import com.safesardines.sailsnrails.boat.BoatRiders;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.common.NeoForgeMod;
 import net.neoforged.neoforge.fluids.FluidType;
@@ -21,14 +21,14 @@ public abstract class BoatFluidMixin {
 
     @Inject(method = "updateFluidHeightAndDoFluidPushing()V", at = @At("HEAD"), cancellable = true)
     private void sailsnrails$skipFluid(CallbackInfo ci) {
-        if (SublevelBoats.insideBoat((Entity) (Object) this)) {
+        if (BoatRiders.insideBoat((Entity) (Object) this)) {
             ci.cancel();
         }
     }
 
     @Inject(method = "updateFluidOnEyes()V", at = @At("TAIL"))
     private void sailsnrails$skipEyeFluid(CallbackInfo ci) {
-        if (SublevelBoats.insideBoat((Entity) (Object) this)) {
+        if (BoatRiders.insideBoat((Entity) (Object) this)) {
             this.wasEyeInWater = false;
             this.forgeFluidTypeOnEyes = NeoForgeMod.EMPTY_TYPE.value();
         }

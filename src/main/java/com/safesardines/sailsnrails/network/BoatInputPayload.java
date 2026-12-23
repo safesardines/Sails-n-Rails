@@ -1,5 +1,6 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.network;
 
+import com.safesardines.sailsnrails.SailsnRails;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;

@@ -1,7 +1,7 @@
 package com.safesardines.sailsnrails.mixin;
 
-import com.safesardines.sailsnrails.BoatHullBlock;
-import com.safesardines.sailsnrails.MinecartHullBlock;
+import com.safesardines.sailsnrails.boat.BoatHullBlock;
+import com.safesardines.sailsnrails.cart.MinecartHullBlock;
 import dev.ryanhcode.sable.SableClientConfig;
 import dev.ryanhcode.sable.network.client.ClientSableInterpolationState;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;

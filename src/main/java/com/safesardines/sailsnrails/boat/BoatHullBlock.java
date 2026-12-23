@@ -1,11 +1,10 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.boat;
 
 import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
 import java.util.EnumMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -165,7 +164,7 @@ public class BoatHullBlock extends Block implements EntityBlock, BlockSubLevelCo
     @Override
     protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
         if (!level.isClientSide() && level instanceof ServerLevel serverLevel && entity instanceof LivingEntity living && !(entity instanceof Player)) {
-            SublevelBoats.tryBoardMob(serverLevel, pos, living);
+            BoatRiders.tryBoardMob(serverLevel, pos, living);
         }
     }
 
@@ -176,7 +175,7 @@ public class BoatHullBlock extends Block implements EntityBlock, BlockSubLevelCo
         }
         boolean done = player.isShiftKeyDown() && stack.isEmpty()
                 ? SublevelBoats.pickup(level, pos, player)
-                : SublevelBoats.board(level, pos, player);
+                : BoatRiders.board(level, pos, player);
         return done ? ItemInteractionResult.SUCCESS : ItemInteractionResult.FAIL;
     }
 }

@@ -1,5 +1,6 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.boat;
 
+import com.safesardines.sailsnrails.SailsnRails;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -88,7 +89,7 @@ public class BoatSeatEntity extends Entity implements PlayerRideableJumping {
         if (this.level() instanceof ServerLevel serverLevel) {
             SubLevel subLevel = Sable.HELPER.getContaining(serverLevel, this.blockPosition());
             if (subLevel instanceof ServerSubLevel serverSub
-                    && SublevelBoats.isDriverSeat(serverLevel, serverSub, this)) {
+                    && BoatRiders.isDriverSeat(serverLevel, serverSub, this)) {
                 SublevelBoats.jump(serverLevel, serverSub, jumpPower);
             }
         }

@@ -1,4 +1,4 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.cart;
 
 import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
 import net.minecraft.core.BlockPos;

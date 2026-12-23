@@ -1,7 +1,7 @@
 package com.safesardines.sailsnrails.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.safesardines.sailsnrails.MinecartSeatEntity;
+import com.safesardines.sailsnrails.cart.MinecartSeatEntity;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;

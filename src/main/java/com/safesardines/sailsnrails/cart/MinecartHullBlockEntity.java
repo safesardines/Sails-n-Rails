@@ -1,5 +1,6 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.cart;
 
+import com.safesardines.sailsnrails.SailsnRails;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

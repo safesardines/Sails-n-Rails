@@ -1,6 +1,6 @@
 package com.safesardines.sailsnrails.mixin;
 
-import com.safesardines.sailsnrails.SublevelCarts;
+import com.safesardines.sailsnrails.cart.SublevelCarts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;

@@ -3,7 +3,7 @@ package com.safesardines.sailsnrails.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import com.safesardines.sailsnrails.MinecartHullBlockEntity;
+import com.safesardines.sailsnrails.cart.MinecartHullBlockEntity;
 import net.minecraft.client.model.MinecartModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.MultiBufferSource;

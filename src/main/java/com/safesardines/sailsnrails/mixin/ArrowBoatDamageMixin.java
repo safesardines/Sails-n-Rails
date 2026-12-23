@@ -1,7 +1,7 @@
 package com.safesardines.sailsnrails.mixin;
 
-import com.safesardines.sailsnrails.BoatHullBlockEntity;
-import com.safesardines.sailsnrails.SublevelBoats;
+import com.safesardines.sailsnrails.boat.BoatHullBlockEntity;
+import com.safesardines.sailsnrails.boat.SublevelBoats;
 import dev.ryanhcode.sable.Sable;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;

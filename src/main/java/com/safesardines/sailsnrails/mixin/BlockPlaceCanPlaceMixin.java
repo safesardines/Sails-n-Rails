@@ -1,7 +1,7 @@
 package com.safesardines.sailsnrails.mixin;
 
-import com.safesardines.sailsnrails.BoatHullBlock;
-import com.safesardines.sailsnrails.MinecartHullBlock;
+import com.safesardines.sailsnrails.boat.BoatHullBlock;
+import com.safesardines.sailsnrails.cart.MinecartHullBlock;
 import dev.ryanhcode.sable.Sable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.BlockItem;

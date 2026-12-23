@@ -1,5 +1,6 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.boat;
 
+import com.safesardines.sailsnrails.SailsnRails;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;

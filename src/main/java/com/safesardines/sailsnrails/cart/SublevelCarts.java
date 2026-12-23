@@ -1,5 +1,9 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.cart;
 
+import com.safesardines.sailsnrails.SailsnRails;
+import com.safesardines.sailsnrails.boat.BoatPhysics;
+import com.safesardines.sailsnrails.network.BoatInput;
+import com.safesardines.sailsnrails.network.BoatInputPayload;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -57,13 +61,14 @@ import org.joml.Vector3d;
 public final class SublevelCarts {
 
     static final double CONTACT_OFFSET = 0.4;
-    static final double SLOPE_ACCEL_MS2 = 0.0078125 * 400.0;
-    static final double POWERED_BOOST_MS2 = 0.06 * 400.0;
-    static final double MAX_SPEED_WATER_MS = 4.0;
+    static final double SPEED_SCALE = 0.75;
+    static final double LAND_SPEED_BPT = 0.35 * SPEED_SCALE;
+    static final double WATER_SPEED_BPT = 0.2 * SPEED_SCALE;
+    static final double MAX_SPEED_WATER_MS = 4.0 * SPEED_SCALE;
     static final double DERAIL_FLIP_RATE = 4.0;
     static final double CART_GRAVITY_MS2 = 0.05 * 400.0;
     static final double CART_GRAVITY_WATER_MS2 = 0.005 * 400.0;
-    static final String KEEP_VANILLA = "aesthetica_keep_vanilla";
+    static final String KEEP_VANILLA = "sailsnrails_keep_vanilla";
 
     private static final Map<RailShape, Vec3i[]> EXITS = new EnumMap<>(RailShape.class);
 
@@ -84,10 +89,8 @@ public final class SublevelCarts {
 
     private static final class FrameState {
         double axisSign = 1.0;
-        double travelX;
-        double travelZ;
+        boolean facingBack;
         final Vector3d simPos = new Vector3d();
-        final Vector3d simPrevPos = new Vector3d();
         final Vector3d simDelta = new Vector3d();
         boolean simInit;
         boolean onRail;
@@ -96,8 +99,7 @@ public final class SublevelCarts {
         AbstractMinecart passDummy;
         final Quaterniond quat = new Quaterniond();
         boolean quatInit;
-        final Vector3d desiredPos = new Vector3d();
-        final Vector3d prevDesiredPos = new Vector3d();
+        final Vector3d desiredVel = new Vector3d();
         final Quaterniond prevQuat = new Quaterniond();
         boolean desiredInit;
         long lastSimTick = -1;
@@ -415,6 +417,7 @@ public final class SublevelCarts {
         SubLevelContainer.getContainer(level).removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
     }
 
+    // todo: remove this once shit don't suck
     public static boolean unconvertAt(Level level, BlockPos plotPos, Player player) {
         if (!(level instanceof ServerLevel serverLevel)) {
             return true;
@@ -576,50 +579,58 @@ public final class SublevelCarts {
                 if (subLevel.getLevel() != level) {
                     continue;
                 }
-                if (level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof MinecartHullBlockEntity be) {
-                    boolean changed = false;
-                    if (be.damage > 0.0F) {
-                        be.damage = Math.max(0.0F, be.damage - 1.0F);
-                        changed = true;
-                    }
-                    if (be.hurtTime > 0) {
-                        be.hurtTime--;
-                        be.syncClient();
-                        changed = true;
-                    }
-                    FrameState fs = FRAMES.get(subLevel.getUniqueId());
-                    if (Math.abs(be.deltaX) > 1.0E-4 || Math.abs(be.deltaZ) > 1.0E-4) {
-                        changed = true;
-                    }
-                    if (fs != null && fs.recoverPending) {
-                        var sys = SubLevelPhysicsSystem.get(level);
-                        if (sys != null) {
-                            try {
-                                var pipeline = sys.getPipeline();
-                                pipeline.remove(subLevel);
-                                subLevel.buildMassTracker();
-                                pipeline.add(subLevel, subLevel.logicalPose());
-                                if (subLevel.getPlot() instanceof ServerLevelPlot serverPlot) {
-                                    for (var holder : serverPlot.getLoadedChunks()) {
-                                        var chunk = holder.getChunk();
-                                        var global = chunk.getPos();
-                                        var sections = chunk.getSections();
-                                        for (int si = 0; si < chunk.getSectionsCount(); si++) {
-                                            var section = sections[si];
-                                            if (!section.hasOnlyAir()) {
-                                                pipeline.handleChunkSectionAddition(section, global.x, chunk.getSectionYFromSectionIndex(si), global.z, true);
-                                            }
+                if (container.getSubLevel(subLevel.getUniqueId()) == null) {
+                    CARTS.remove(subLevel.getUniqueId());
+                    FRAMES.remove(subLevel.getUniqueId());
+                    continue;
+                }
+                if (!(level.getBlockEntity(subLevel.getPlot().getCenterBlock()) instanceof MinecartHullBlockEntity be)) {
+                    CARTS.remove(subLevel.getUniqueId());
+                    FRAMES.remove(subLevel.getUniqueId());
+                    continue;
+                }
+                boolean changed = false;
+                if (be.damage > 0.0F) {
+                    be.damage = Math.max(0.0F, be.damage - 1.0F);
+                    changed = true;
+                }
+                if (be.hurtTime > 0) {
+                    be.hurtTime--;
+                    be.syncClient();
+                    changed = true;
+                }
+                FrameState fs = FRAMES.get(subLevel.getUniqueId());
+                if (Math.abs(be.deltaX) > 1.0E-4 || Math.abs(be.deltaZ) > 1.0E-4) {
+                    changed = true;
+                }
+                if (fs != null && fs.recoverPending) {
+                    var sys = SubLevelPhysicsSystem.get(level);
+                    if (sys != null) {
+                        try {
+                            var pipeline = sys.getPipeline();
+                            pipeline.remove(subLevel);
+                            subLevel.buildMassTracker();
+                            pipeline.add(subLevel, subLevel.logicalPose());
+                            if (subLevel.getPlot() instanceof ServerLevelPlot serverPlot) {
+                                for (var holder : serverPlot.getLoadedChunks()) {
+                                    var chunk = holder.getChunk();
+                                    var global = chunk.getPos();
+                                    var sections = chunk.getSections();
+                                    for (int si = 0; si < chunk.getSectionsCount(); si++) {
+                                        var section = sections[si];
+                                        if (!section.hasOnlyAir()) {
+                                            pipeline.handleChunkSectionAddition(section, global.x, chunk.getSectionYFromSectionIndex(si), global.z, true);
                                         }
                                     }
                                 }
-                                fs.recoverPending = false;
-                            } catch (RuntimeException e) {
                             }
+                            fs.recoverPending = false;
+                        } catch (RuntimeException e) {
                         }
                     }
-                    if (changed) {
-                        be.setChanged();
-                    }
+                }
+                if (changed) {
+                    be.setChanged();
                 }
             }
         }
@@ -782,7 +793,7 @@ public final class SublevelCarts {
         syncRiders(level, subLevel, be, seatList, frame, false);
         boolean isWideLand = frame.jumpLandWide;
         frame.jumpLandWide = false;
-        TrackInfo info = isWideLand
+        TrackInfo info = isWideLand || !frame.onRail
                 ? trackAt(level, originWorld.x, originWorld.y, originWorld.z)
                 : vanillaTrackAt(level, originWorld.x, originWorld.y, originWorld.z);
         boolean hasFallback = false;
@@ -804,14 +815,20 @@ public final class SublevelCarts {
             }
         }
         if (info == null) {
+            if (frame.onRail && handle != null) {
+                double massFactor = 1.0 / (1.0 + Math.max(0.0, subLevel.getMassTracker().getMass() - 0.325));
+                var fluid = level.getFluidState(BlockPos.containing(originWorld.x, originWorld.y + 0.3, originWorld.z));
+                double capBpt = (fluid.is(FluidTags.WATER) || fluid.is(FluidTags.LAVA) ? WATER_SPEED_BPT : LAND_SPEED_BPT) * massFactor;
+                var vel = handle.getLinearVelocity(new Vector3d());
+                handle.addLinearAndAngularVelocity(new Vector3d(
+                        Mth.clamp(frame.simDelta.x, -capBpt, capBpt) * 20.0 - vel.x,
+                        0.0,
+                        Mth.clamp(frame.simDelta.z, -capBpt, capBpt) * 20.0 - vel.z), new Vector3d());
+            }
             frame.onRail = false;
             return;
         }
-        boolean isContinuingRail = frame.onRail && !isWideLand;
-        if (hasFallback) {
-            frame.simPrevPos.set(frame.simPos);
-        } else {
-            frame.simPrevPos.set(originWorld.x, originWorld.y, originWorld.z);
+        if (!hasFallback) {
             frame.simPos.set(originWorld.x, originWorld.y, originWorld.z);
         }
         if (!frame.onRail && handle != null) {
@@ -843,8 +860,8 @@ public final class SublevelCarts {
         if (len < 1.0E-6) {
             return;
         }
-        double refX = isContinuingRail ? frame.travelX : delta.x;
-        double refZ = isContinuingRail ? frame.travelZ : delta.z;
+        double refX = delta.x;
+        double refZ = delta.z;
         double refLen = Math.hypot(refX, refZ);
         double refDot = refX * dx + refZ * dz;
         if (refLen > 1.0E-6 && Math.abs(refDot) < 1.0E-4 * refLen * len) {
@@ -863,8 +880,6 @@ public final class SublevelCarts {
             dx = -dx;
             dz = -dz;
         }
-        frame.travelX = dx / len;
-        frame.travelZ = dz / len;
         double horiz = Math.hypot(delta.x, delta.z);
         double capped = Math.min(2.0, horiz);
         delta.x = capped * dx / len;
@@ -886,10 +901,6 @@ public final class SublevelCarts {
                 if (Math.abs(along) > 1.0E-4) {
                     delta.x += axisX * along * 0.1;
                     delta.z += axisZ * along * 0.1;
-                    if (delta.x * axisX + delta.z * axisZ < 0.0) {
-                        frame.travelX = -axisX;
-                        frame.travelZ = -axisZ;
-                    }
                     pushOff = true;
                 }
             }
@@ -905,10 +916,9 @@ public final class SublevelCarts {
             }
         }
 
-        frame.simPrevPos.set(frame.simPos);
         Vec3 snapped = projectOnRail(info.railPos().getX(), info.railPos().getY(), info.railPos().getZ(), info.exit1(), info.exit2(), frame.simPos.x, frame.simPos.z);
         frame.simPos.set(snapped.x, snapped.y, snapped.z);
-        double capBpt = (inFluid ? 0.2 : 0.35) * massFactor;
+        double capBpt = (inFluid ? WATER_SPEED_BPT : LAND_SPEED_BPT) * massFactor;
         double factor = occupied ? 0.75 : 1.0;
         frame.simPos.x += Math.max(-capBpt, Math.min(capBpt, factor * delta.x));
         frame.simPos.z += Math.max(-capBpt, Math.min(capBpt, factor * delta.z));
@@ -922,10 +932,11 @@ public final class SublevelCarts {
         delta.y = 0.0;
 
         Vec3 newGetPos = projectOnRail(info.railPos().getX(), info.railPos().getY(), info.railPos().getZ(), info.exit1(), info.exit2(), frame.simPos.x, frame.simPos.z);
-        TrackInfo movedInfo = vanillaTrackAt(level, frame.simPos.x, frame.simPos.y, frame.simPos.z);
+        TrackInfo movedInfo = vanillaTrackAt(level, frame.simPos.x, newGetPos.y, frame.simPos.z);
         if (movedInfo != null) {
             newGetPos = movedInfo.projected();
         }
+        TrackInfo currentInfo = movedInfo != null ? movedInfo : info;
         double hd2 = Math.hypot(delta.x, delta.z);
         if (hd2 > 0.0) {
             double d17 = (startGetPos.y - newGetPos.y) * 0.05;
@@ -1011,16 +1022,34 @@ public final class SublevelCarts {
             var orientNow = pose.orientation();
             double fwdX = 2.0 * (orientNow.x() * orientNow.z() + orientNow.w() * orientNow.y());
             double fwdZ = 1.0 - 2.0 * (orientNow.x() * orientNow.x() + orientNow.y() * orientNow.y());
-            double axisX = info.exit2().getX() - info.exit1().getX();
-            double axisZ = info.exit2().getZ() - info.exit1().getZ();
+            double axisX = currentInfo.exit2().getX() - currentInfo.exit1().getX();
+            double axisZ = currentInfo.exit2().getZ() - currentInfo.exit1().getZ();
             double axisLen = Math.sqrt(axisX * axisX + axisZ * axisZ);
             axisX /= axisLen;
             axisZ /= axisLen;
             double axisDot = fwdX * axisX + fwdZ * axisZ;
             if (!frame.quatInit) {
-                double dLen = Math.hypot(delta.x, delta.z);
+                frame.facingBack = false;
+            }
+            double dLen = Math.hypot(delta.x, delta.z);
+            if (!frame.quatInit || Math.abs(axisDot) < 0.2) {
                 if (dLen > 1.0E-4) {
-                    axisDot = (delta.x * axisX + delta.z * axisZ) / dLen;
+                    double travelDot = delta.x * axisX + delta.z * axisZ;
+                    axisDot = (frame.facingBack ? -travelDot : travelDot) / dLen;
+                }
+                if (Math.abs(axisDot) < 0.2) {
+                    var proj = newGetPos;
+                    double x1 = currentInfo.railPos().getX() + 0.5 + currentInfo.exit1().getX() * 0.5;
+                    double z1 = currentInfo.railPos().getZ() + 0.5 + currentInfo.exit1().getZ() * 0.5;
+                    double x2 = currentInfo.railPos().getX() + 0.5 + currentInfo.exit2().getX() * 0.5;
+                    double z2 = currentInfo.railPos().getZ() + 0.5 + currentInfo.exit2().getZ() * 0.5;
+                    double d1 = (proj.x - x1) * (proj.x - x1) + (proj.z - z1) * (proj.z - z1);
+                    double d2 = (proj.x - x2) * (proj.x - x2) + (proj.z - z2) * (proj.z - z2);
+                    double dir = d2 < d1 ? -1.0 : 1.0;
+                    if (frame.facingBack) {
+                        dir = -dir;
+                    }
+                    axisDot = dir;
                 }
             }
             if (axisDot < -0.2) {
@@ -1030,12 +1059,14 @@ public final class SublevelCarts {
             }
             axisX *= frame.axisSign;
             axisZ *= frame.axisSign;
-            Vector3d prevDesiredCopy = new Vector3d(frame.desiredPos);
+            if (dLen > 1.0E-4) {
+                frame.facingBack = axisX * delta.x + axisZ * delta.z < 0.0;
+            }
             Quaterniond prevQuatCopy = new Quaterniond(frame.quat);
             if (!frame.quatInit || Math.hypot(delta.x, delta.z) >= 1.0E-4) {
                 Vector3d axisSigned = new Vector3d(axisX, 0.0, axisZ);
-                Vec3 frontSample = sampleAlongTrack(level, info.projected(), CONTACT_OFFSET, axisSigned);
-                Vec3 backSample = sampleAlongTrack(level, info.projected(), -CONTACT_OFFSET, axisSigned);
+                Vec3 frontSample = sampleAlongTrack(level, newGetPos, CONTACT_OFFSET, axisSigned);
+                Vec3 backSample = sampleAlongTrack(level, newGetPos, -CONTACT_OFFSET, axisSigned);
                 Vector3d tangentDiff = new Vector3d(frontSample.x - backSample.x, frontSample.y - backSample.y, frontSample.z - backSample.z);
                 Vector3d rawTangent = tangentDiff.lengthSquared() > 1.0E-6 && Double.isFinite(tangentDiff.x + tangentDiff.y + tangentDiff.z)
                         ? tangentDiff.normalize() : new Vector3d(axisSigned);
@@ -1043,6 +1074,12 @@ public final class SublevelCarts {
                         .mul(new Quaterniond().rotateX(-Math.asin(Mth.clamp(rawTangent.y, -1.0, 1.0))));
                 if (!Double.isFinite(rawQuat.x()) || !Double.isFinite(rawQuat.y()) || !Double.isFinite(rawQuat.z()) || !Double.isFinite(rawQuat.w())) {
                     rawQuat = new Quaterniond().rotateY(Math.atan2(axisSigned.x, axisSigned.z));
+                }
+                double pitchSin = Math.abs(Mth.clamp(rawTangent.y, -1.0, 1.0));
+                double pitchCos = Math.sqrt(1.0 - pitchSin * pitchSin);
+                double clearY = currentInfo.railPos().getY() + 0.03 - 0.14 * pitchCos + 0.625 * pitchSin;
+                if (frame.simPos.y < clearY) {
+                    frame.simPos.y = clearY;
                 }
                 if (!frame.quatInit) {
                     frame.quat.set(rawQuat);
@@ -1056,22 +1093,16 @@ public final class SublevelCarts {
                     }
                 }
             }
-            Vector3d offsetLocal = new Vector3d(comPlot.x() - corner.x - 0.5, comLocalY - (0.0), comPlot.z() - corner.z);
-            Vector3d desiredPosNew = new Vector3d(frame.simPos).add(frame.quat.transform(offsetLocal, new Vector3d()), new Vector3d());
+            Vector3d offsetLocal = new Vector3d(comPlot.x() - corner.x - 0.5, comLocalY, comPlot.z() - corner.z);
+            frame.desiredVel.set(frame.simPos).sub(pose.position());
+            frame.quat.transform(offsetLocal);
+            frame.desiredVel.add(offsetLocal).mul(20.0);
             if (frame.desiredInit) {
-                frame.prevDesiredPos.set(prevDesiredCopy);
                 frame.prevQuat.set(prevQuatCopy);
             } else {
-                frame.prevDesiredPos.set(desiredPosNew);
                 frame.prevQuat.set(frame.quat);
                 frame.desiredInit = true;
             }
-            frame.desiredPos.set(desiredPosNew);
-            handle.teleport(desiredPosNew, frame.quat);
-            Vector3d desiredVel = new Vector3d(frame.simPos.x - frame.simPrevPos.x, frame.simPos.y - frame.simPrevPos.y, frame.simPos.z - frame.simPrevPos.z).mul(20.0);
-            Vector3d curVel = handle.getLinearVelocity(new Vector3d());
-            Vector3d curAng = handle.getAngularVelocity(new Vector3d());
-            handle.addLinearAndAngularVelocity(desiredVel.sub(curVel, new Vector3d()), curAng.negate(new Vector3d()));
         }
     }
 
@@ -1111,17 +1142,23 @@ public final class SublevelCarts {
             double d7 = (d4 - d1) * 2.0;
             double adj = d7 < 0.0 ? 1.0 : (d7 > 0.0 ? 0.5 : 0.0);
             double sy = d1 + adj;
-            double ey = d4 + adj;
+            double ey = d1 + d7 + adj;
             double dx = ex - sx;
             double dz = ez - sz;
             double len = Math.hypot(dx, dz);
             if (len < 1.0E-6) {
                 break;
             }
-            double dirSign = (dx * axisSigned.x + dz * axisSigned.z) >= 0.0 ? 1.0 : -1.0;
+            double dot = dx * axisSigned.x + dz * axisSigned.z;
             double travelSign = Math.signum(remaining);
-            double effDir = dirSign * travelSign;
             double t = ((p.x - sx) * dx + (p.z - sz) * dz) / (len * len);
+            double effDir;
+            if (Math.abs(dot) > 1.0E-6) {
+                double dirSign = dot >= 0.0 ? 1.0 : -1.0;
+                effDir = dirSign * travelSign;
+            } else {
+                effDir = t < 0.5 ? 1.0 : -1.0;
+            }
             double toEnd = effDir > 0.0 ? (1.0 - t) * len : t * len;
             if (toEnd < 0.0) {
                 toEnd = 0.0;
@@ -1209,20 +1246,22 @@ public final class SublevelCarts {
             var local = pose.transformNormalInverse(impulse, new Vector3d());
             handle.applyLinearAndAngularImpulse(local, new Vector3d(), true);
             if (frame.occupied) {
-                BoatInputPayload in = frame.driver instanceof ServerPlayer sp ? BoatInput.LATEST.get(sp) : null;
+                BoatInputPayload in = frame.driver instanceof ServerPlayer sp ? BoatInput.latest(sp) : null;
                 double pitchIn = in == null ? 0.0 : (in.down() ? 1.0 : 0.0) - (in.up() ? 1.0 : 0.0);
                 double rollIn = in == null ? 0.0 : (in.right() ? 1.0 : 0.0) - (in.left() ? 1.0 : 0.0);
-                var orient = pose.orientation();
-                Vector3d desiredAng = new Vector3d();
-                if (pitchIn != 0.0) {
-                    desiredAng.add(orient.transform(new Vector3d(1, 0, 0), new Vector3d()).mul(pitchIn * DERAIL_FLIP_RATE));
+                if (pitchIn != 0.0 || rollIn != 0.0) {
+                    var orient = pose.orientation();
+                    Vector3d desiredAng = new Vector3d();
+                    if (pitchIn != 0.0) {
+                        desiredAng.add(orient.transform(new Vector3d(1, 0, 0), new Vector3d()).mul(pitchIn * DERAIL_FLIP_RATE));
+                    }
+                    if (rollIn != 0.0) {
+                        desiredAng.add(orient.transform(new Vector3d(0, 0, 1), new Vector3d()).mul(rollIn * DERAIL_FLIP_RATE));
+                    }
+                    Vector3d curAng = handle.getAngularVelocity(new Vector3d());
+                    double f = 1.0 - Math.exp(-BoatPhysics.ROT_DRAG * sdt * 3.0);
+                    handle.addLinearAndAngularVelocity(new Vector3d(), desiredAng.sub(curAng).mul(f, new Vector3d()));
                 }
-                if (rollIn != 0.0) {
-                    desiredAng.add(orient.transform(new Vector3d(0, 0, 1), new Vector3d()).mul(rollIn * DERAIL_FLIP_RATE));
-                }
-                Vector3d curAng = handle.getAngularVelocity(new Vector3d());
-                double f = 1.0 - Math.exp(-SublevelBoats.ROT_DRAG * sdt * 3.0);
-                handle.addLinearAndAngularVelocity(new Vector3d(), desiredAng.sub(curAng).mul(f, new Vector3d()));
             }
             return;
         }
@@ -1234,10 +1273,9 @@ public final class SublevelCarts {
         }
         frame.substepAccum += sdt;
         double alpha = Math.max(0.0, Math.min(1.0, frame.substepAccum * 20.0));
-        Vector3d interpPos = new Vector3d(frame.prevDesiredPos).lerp(frame.desiredPos, alpha);
         Quaterniond interpQuat = new Quaterniond(frame.prevQuat).slerp(frame.quat, alpha, new Quaterniond());
-        handle.teleport(interpPos, interpQuat);
-        Vector3d desiredVel = new Vector3d(frame.desiredPos.x - frame.prevDesiredPos.x, frame.desiredPos.y - frame.prevDesiredPos.y, frame.desiredPos.z - frame.prevDesiredPos.z).mul(20.0);
+        handle.teleport(pose.position(), interpQuat);
+        Vector3d desiredVel = new Vector3d(frame.desiredVel);
         Vector3d curVel = handle.getLinearVelocity(new Vector3d());
         Vector3d curAng = handle.getAngularVelocity(new Vector3d());
         handle.addLinearAndAngularVelocity(desiredVel.sub(curVel, new Vector3d()), curAng.negate(new Vector3d()));

@@ -1,4 +1,4 @@
-package com.safesardines.sailsnrails;
+package com.safesardines.sailsnrails.network;
 
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -9,7 +9,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public final class BoatInput {
 
-    static final Map<ServerPlayer, BoatInputPayload> LATEST = new WeakHashMap<>();
+    private static final Map<ServerPlayer, BoatInputPayload> LATEST = new WeakHashMap<>();
 
     private BoatInput() {
     }
@@ -23,6 +23,14 @@ public final class BoatInput {
         if (ctx.player() instanceof ServerPlayer player) {
             LATEST.put(player, payload);
         }
+    }
+
+    public static BoatInputPayload latest(ServerPlayer player) {
+        return LATEST.get(player);
+    }
+
+    public static void clear() {
+        LATEST.clear();
     }
 
     public static void send(BoatInputPayload payload) {

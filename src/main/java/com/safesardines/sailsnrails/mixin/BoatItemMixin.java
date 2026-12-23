@@ -1,6 +1,6 @@
 package com.safesardines.sailsnrails.mixin;
 
-import com.safesardines.sailsnrails.SublevelBoats;
+import com.safesardines.sailsnrails.boat.SublevelBoats;
 import dev.ryanhcode.sable.Sable;
 import java.util.List;
 import java.util.function.Predicate;

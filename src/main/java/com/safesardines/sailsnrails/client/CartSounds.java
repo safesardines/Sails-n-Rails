@@ -1,7 +1,7 @@
 package com.safesardines.sailsnrails.client;
 
-import com.safesardines.sailsnrails.MinecartHullBlockEntity;
-import com.safesardines.sailsnrails.MinecartSeatEntity;
+import com.safesardines.sailsnrails.cart.MinecartHullBlockEntity;
+import com.safesardines.sailsnrails.cart.MinecartSeatEntity;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.SubLevel;
